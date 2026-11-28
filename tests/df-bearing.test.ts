@@ -3,7 +3,6 @@ import {
   DF_INTEGRATION_S,
   bearingSigmaDeg,
   dfOnAirFraction,
-  lobOpacity,
   siteBiasDeg,
   takeBearing,
 } from '../src/df/bearing';
@@ -130,12 +129,5 @@ describe('bearing error model', () => {
     for (let i = 1; i <= 400; i += 1) sum += dfOnAirFraction(hopper, 59, 5, i * 0.5);
     expect(sum / 400).toBeCloseTo(insideChannels / 50, 1);
     expect(takeBearing(request({ emitter: hopper, centerMhz: 200, ibwMhz: 5 }))).toMatchObject({ ok: false, reason: 'not-tuned' });
-  });
-
-  it('fades with age', () => {
-    expect(lobOpacity(0)).toBe(1);
-    expect(lobOpacity(150)).toBeCloseTo(0.575, 9);
-    expect(lobOpacity(300)).toBeCloseTo(0.15, 9);
-    expect(lobOpacity(5000)).toBe(0.15);
   });
 });

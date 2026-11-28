@@ -1,7 +1,7 @@
 /**
- * Lines of bearing on the map: a ray from the team along the measured bearing with
- * a +/- 1 sigma wedge, coloured by team, labelled with the track and the time, and
- * fading with age. Fix ellipses are drawn by the same layer.
+ * Lines of bearing on the map: a ray from the team along the measured bearing,
+ * coloured by team and fading with age; the newest bearing of a team on a track also
+ * has a +/- 1 sigma wedge and a label with the track and the time. Fix ellipses are drawn by the same layer.
  */
 import { Container, Graphics, Text } from 'pixi.js';
 import type { Camera } from './camera';
@@ -15,7 +15,10 @@ export interface LobDrawSpec {
   readonly color: number;
   /** 0 .. 1 */
   readonly opacity: number;
-  readonly label: string;
+  /** Text beside the ray, or null for a bare ray. */
+  readonly label: string | null;
+  /** Draw the +/- 1 sigma wedge. */
+  readonly wedge: boolean;
   /** Emphasised (its track is selected). */
   readonly highlighted: boolean;
 }
@@ -142,15 +145,20 @@ export class LobLayer {
 
     for (const lob of this.lobs) {
       const end = rayEnd(lob.originXM, lob.originYM, lob.bearingDeg, RAY_LENGTH_M);
-      const low = rayEnd(lob.originXM, lob.originYM, lob.bearingDeg - lob.sigmaDeg, RAY_LENGTH_M);
-      const high = rayEnd(lob.originXM, lob.originYM, lob.bearingDeg + lob.sigmaDeg, RAY_LENGTH_M);
-      graphics
-        .poly([lob.originXM, lob.originYM, low.xM, low.yM, high.xM, high.yM], true)
-        .fill({ color: lob.color, alpha: (lob.highlighted ? 0.16 : 0.08) * lob.opacity });
+      if (lob.wedge) {
+        const low = rayEnd(lob.originXM, lob.originYM, lob.bearingDeg - lob.sigmaDeg, RAY_LENGTH_M);
+        const high = rayEnd(lob.originXM, lob.originYM, lob.bearingDeg + lob.sigmaDeg, RAY_LENGTH_M);
+        graphics
+          .poly([lob.originXM, lob.originYM, low.xM, low.yM, high.xM, high.yM], true)
+          .fill({ color: lob.color, alpha: (lob.highlighted ? 0.16 : 0.08) * lob.opacity });
+      }
+      // The newest bearing of a team on a track is the full-weight line; its predecessors are thinner.
+      const widthPx = (lob.wedge ? 1.4 : 0.9) * (lob.highlighted ? 1.6 : 1);
       graphics
         .moveTo(lob.originXM, lob.originYM)
         .lineTo(end.xM, end.yM)
-        .stroke({ width: (lob.highlighted ? 2.25 : 1.4) * metresPerPx, color: lob.color, alpha: lob.opacity });
+        .stroke({ width: widthPx * metresPerPx, color: lob.color, alpha: lob.opacity });
+      if (lob.label === null) continue;
 
       const text = this.label(labelIndex);
       labelIndex += 1;

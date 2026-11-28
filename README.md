@@ -78,6 +78,10 @@ spectrum dock under the map is the receiver of the selected team:
 - Bearings from at least two places within 60 seconds give the track a fix with a
   95 % error ellipse. A shallow crossing angle is flagged. *Nominate fix* reports
   it for scoring.
+- Bearings stay on the map for a time to live (30 s by default; *Bearings stay* in
+  the Signals section offers 15 s to 5 min), fading as they age. Only each team's
+  newest bearing on a track carries the uncertainty wedge and a label; older ones
+  are thin rays. This is display only: the fix still uses the last 60 seconds.
 
 The other teams work on tasks (Teams section): scan a band and flag signals, watch a
 track and take a bearing whenever it transmits, or move to a new site (4 km/h, then
@@ -268,7 +272,7 @@ src/
              progressive, coverage, viewshed, client; detection, scenario
   spectrum/  noise, receiver, computeSpectrum, waterfall, tracks, spectrumPanel,
              signalList
-  df/        bearing, fix, gdop, lobView
+  df/        bearing, fix, gdop, lobDisplay (time to live), lobView
   game/      missionSim (the headless mission), missionState, missionRuntime, kit,
              teams, tasks, exposure, operation, scoring, threatCards,
              missionScreens (brief, cards, debrief), planPanel, teamPanel,

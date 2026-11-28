@@ -21,8 +21,6 @@ export const DF_INTEGRATION_S = 0.5;
 export const SITE_BIAS_SIGMA_DEG = 3;
 /** Site bias multiplier on a path that is not `losClear` (a diffracted path arrives from the crest). */
 export const NON_LOS_BIAS_FACTOR = 2;
-/** LOBs fade on the map over this much mission time (s). */
-export const LOB_FADE_S = 300;
 
 export type BearingQuality = 'good' | 'degraded';
 
@@ -199,10 +197,4 @@ export function takeBearing(request: BearingRequest): BearingOutcome {
       truthEmitterId: request.emitter.id,
     },
   };
-}
-
-/** Opacity of a LOB on the map by its age: 1 when fresh, fading to a faint floor at LOB_FADE_S. */
-export function lobOpacity(ageS: number): number {
-  if (!(ageS > 0)) return 1;
-  return Math.max(0.15, 1 - (0.85 * ageS) / LOB_FADE_S);
 }

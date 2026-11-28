@@ -8,11 +8,15 @@ import { loadGameData } from './data/loaders';
 import { Camera } from './render/camera';
 import { MapLayer } from './render/mapLayer';
 import { createScene } from './render/scene';
+import { SimClient } from './sim/client';
 import { generateTerrain } from './terrain/generate';
 import { mapHeightM, mapWidthM } from './terrain/sample';
 import { createAppContext, installDebugHandle } from './ui/appContext';
 import { showFatalError } from './ui/fatalError';
+import { GameState } from './ui/gameState';
 import { addMapSection, addTerrainSection } from './ui/mapControls';
+import { addOverlayFeature } from './ui/overlayPanel';
+import { addSensorFeature } from './ui/sensorPanel';
 import { Sidebar } from './ui/sidebar';
 import { StatusBar, connectStatusBar } from './ui/statusBar';
 
@@ -54,8 +58,17 @@ async function start(): Promise<void> {
     mapHeightM: mapHeightM(terrain),
   });
 
+  const state = new GameState({
+    sensorTypes: data.sensors,
+    maxSensors: data.scenario.maxSensors,
+    mapWidthM: mapWidthM(terrain),
+    mapHeightM: mapHeightM(terrain),
+  });
+  // One sim worker for the whole session; the context sends it every terrain.
+  const sim = new SimClient();
+
   const context = createAppContext(
-    { data, pixi, scene, camera, mapLayer, sidebar, statusBar, mapElement, inspectorElement },
+    { data, pixi, scene, camera, mapLayer, state, sim, sidebar, statusBar, mapElement, inspectorElement },
     terrain,
   );
 
@@ -64,9 +77,13 @@ async function start(): Promise<void> {
   context.onTerrainChanged((changed) => {
     mapLayer.setTerrain(changed);
     camera.setMapSize(mapWidthM(changed), mapHeightM(changed));
+    // Sensors keep their positions (metres); only a smaller map would move them.
+    state.setMapSize(mapWidthM(changed), mapHeightM(changed));
   });
 
   sidebar.setTitle('EW Tactical', data.scenario.name);
+  addSensorFeature(context);
+  addOverlayFeature(context);
   addMapSection(context);
   addTerrainSection(context);
   connectStatusBar(context);

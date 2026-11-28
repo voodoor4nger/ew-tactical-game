@@ -57,6 +57,8 @@ export interface ChoiceOption<T extends string = string> {
   readonly label: string;
   /** Tooltip. */
   readonly title?: string;
+  /** Radio groups only: the option is shown but cannot be chosen. */
+  readonly disabled?: boolean;
 }
 
 interface BaseOptions {
@@ -329,6 +331,10 @@ export class SidebarSection {
       input.name = groupName;
       input.value = choice.value;
       input.checked = choice.value === options.value;
+      if (choice.disabled) {
+        input.disabled = true;
+        row.classList.add('is-disabled');
+      }
       if (choice.title) row.title = choice.title;
       input.addEventListener('change', () => {
         if (input.checked) options.onChange?.(choice.value);
@@ -349,7 +355,9 @@ export class SidebarSection {
         for (const input of inputs) input.checked = input.value === value;
       },
       setDisabled(disabled: boolean): void {
-        for (const input of inputs) input.disabled = disabled;
+        inputs.forEach((input, index) => {
+          input.disabled = disabled || options.options[index].disabled === true;
+        });
       },
     };
   }

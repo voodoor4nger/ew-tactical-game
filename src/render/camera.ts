@@ -16,6 +16,9 @@
  *  - Zoom: a non-passive DOM wheel listener on the canvas, zooming about the cursor.
  *  - Hover: DOM pointermove / pointerleave on the canvas.
  *  - The browser context menu is suppressed on the canvas.
+ *  - Cursor over the bare map: `idleCursor` ('grab' by default; a placement mode
+ *    sets 'crosshair'), 'grabbing' while panning. An interactive display object
+ *    that runs its own drag takes the cursor with `setCursorOverride`.
  */
 import type { Application, Container, FederatedPointerEvent } from 'pixi.js';
 import { Emitter } from './emitter';
@@ -104,6 +107,10 @@ export class Camera {
   private lastDragXPx = 0;
   private lastDragYPx = 0;
 
+  // Cursor state.
+  private idleCursorName = 'grab';
+  private cursorOverride: string | null = null;
+
   /** Last pointer position over the canvas (px), or null when the pointer is elsewhere. */
   private hoverPx: ScreenPoint | null = null;
   private hoverModifiers: ModifierKeys = NO_MODIFIERS;
@@ -167,6 +174,27 @@ export class Camera {
   /** True while a pan drag is in progress. */
   get isDragging(): boolean {
     return this.dragging;
+  }
+
+  /** CSS cursor shown over the bare map while nothing is being dragged. Default 'grab'. */
+  get idleCursor(): string {
+    return this.idleCursorName;
+  }
+
+  set idleCursor(cursor: string) {
+    if (cursor === this.idleCursorName) return;
+    this.idleCursorName = cursor;
+    this.refreshCursor();
+  }
+
+  /**
+   * Forces a cursor over the bare map until it is cleared with `null`. For display
+   * objects that run their own drag (the pointer may leave the object meanwhile).
+   */
+  setCursorOverride(cursor: string | null): void {
+    if (cursor === this.cursorOverride) return;
+    this.cursorOverride = cursor;
+    this.refreshCursor();
   }
 
   worldToScreen(xM: number, yM: number): ScreenPoint {
@@ -280,6 +308,11 @@ export class Camera {
   // Internals
   // -------------------------------------------------------------------------
 
+  /** Writes the cursor for the current state to the stage (PixiJS applies it on the next pointer event). */
+  private refreshCursor(): void {
+    this.app.stage.cursor = this.cursorOverride ?? (this.dragging ? 'grabbing' : this.idleCursorName);
+  }
+
   private clampScale(scalePxPerM: number): number {
     const minScale = this.minScale;
     const maxScale = this.maxScale;
@@ -345,7 +378,7 @@ export class Camera {
     stage.eventMode = 'static';
     // app.screen is updated in place on resize, so the hit area always covers the viewport.
     stage.hitArea = this.app.screen;
-    stage.cursor = 'crosshair';
+    this.refreshCursor();
 
     const onPointerDown = (event: FederatedPointerEvent): void => {
       if (event.button !== 0) return;
@@ -364,7 +397,7 @@ export class Camera {
       if (!this.dragging) {
         if (Math.hypot(xPx - this.pressXPx, yPx - this.pressYPx) < CLICK_MOVE_TOLERANCE_PX) return;
         this.dragging = true;
-        stage.cursor = 'grabbing';
+        this.refreshCursor();
       }
       this.panBy(xPx - this.lastDragXPx, yPx - this.lastDragYPx);
       this.lastDragXPx = xPx;
@@ -375,7 +408,7 @@ export class Camera {
       const wasClick = this.pressed && !this.dragging;
       this.pressed = false;
       this.dragging = false;
-      stage.cursor = 'crosshair';
+      this.refreshCursor();
       return wasClick;
     };
 

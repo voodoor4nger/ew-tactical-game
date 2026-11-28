@@ -213,7 +213,11 @@ export function addDetectionFeature(context: AppContext): void {
 
   /** Brings the markers, the link lines and the list in line with the state. */
   const render = (): void => {
-    const views = buildEmitterViews(state.emitters, state.threatTypes, state.detections, state.groundTruthEnabled);
+    // Without automatic detection nothing is revealed by Pd alone: only the ground-truth toggle shows emitters.
+    const views =
+      state.autoDetectEnabled || state.groundTruthEnabled
+        ? buildEmitterViews(state.emitters, state.threatTypes, state.detections, state.groundTruthEnabled)
+        : [];
 
     layer.setMarkers(
       views.map((view) => {

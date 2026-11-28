@@ -5,6 +5,7 @@
  */
 import { Application } from 'pixi.js';
 import { loadGameData } from './data/loaders';
+import { addLobFeature } from './df/lobView';
 import type { GameData } from './data/types';
 import { loadClutter, loadKit } from './data/missionData';
 import { kitSensorType } from './game/kit';
@@ -133,6 +134,7 @@ async function start(): Promise<void> {
   addLinkInspector(context);
   addThreatFeature(context);
   addSignalList(context, mission);
+  addLobFeature(context, mission);
   addOverlayFeature(context);
   addMapSection(context);
   // Planning aids (viewshed, coverage) are for the plan phase only.

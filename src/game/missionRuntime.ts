@@ -4,7 +4,10 @@
  * whenever the scenario emitters change (start-up, terrain regeneration).
  */
 import { sensorStation } from '../data/stations';
-import type { ExternalNoiseEnvironment, MissionSettings, PlacedSensor, Station } from '../data/types';
+import type { ExternalNoiseEnvironment, LinkResult, MissionSettings, PlacedSensor, Station } from '../data/types';
+import { takeBearing } from '../df/bearing';
+import type { BearingFailure, Lob } from '../df/bearing';
+import { bearingDeg } from '../rf/antenna';
 import { Emitter as EventEmitter } from '../render/emitter';
 import type { Unsubscribe } from '../render/emitter';
 import { computeLink } from '../rf/linkBudget';
@@ -24,7 +27,7 @@ export const DEFAULT_MISSION_SETTINGS: MissionSettings = {
 };
 import { buildMissionEmitters, defaultScenarioSeed } from '../sim/mission';
 import type { SpectrumSource } from '../spectrum/computeSpectrum';
-import type { ReceiverSpec } from '../spectrum/receiver';
+import type { ReceiverSpec, ReceiverTuning } from '../spectrum/receiver';
 import { kitReceiverSpec } from './kit';
 import type { KitCatalogue, KitReceiver } from './kit';
 import type { AppContext } from '../ui/appContext';
@@ -32,6 +35,11 @@ import { MissionState } from './missionState';
 
 /** Moving emitters get a fresh link at most this often (ms of mission time). */
 export const MOVING_LINK_REFRESH_MS = 500;
+
+/** A stored bearing, or why none could be taken. */
+export type TeamBearingResult =
+  | { readonly ok: true; readonly lob: Lob }
+  | { readonly ok: false; readonly reason: BearingFailure | 'no-track'; readonly snrDb: number | null };
 
 export interface MissionRuntime {
   readonly engine: SimEngine;
@@ -48,6 +56,13 @@ export interface MissionRuntime {
   kitFor(sensor: Readonly<PlacedSensor>): KitReceiver;
   /** Its receiver model for the spectrum display. */
   receiverFor(sensor: Readonly<PlacedSensor>): ReceiverSpec;
+  /** Current tuning of a team's receiver, or null before it was first tuned. */
+  getTuning(sensorId: string): ReceiverTuning | null;
+  setTuning(sensorId: string, tuning: ReceiverTuning): void;
+  /** Link budget (cached) between a team and an emitter right now, external noise included. */
+  linkFor(sensor: Readonly<PlacedSensor>, emitter: SimEmitter): LinkResult;
+  /** Tries to take a bearing with a team on a track; a success is stored in the mission state. */
+  takeBearing(sensorId: string, trackId: string): TeamBearingResult;
   /** Leaves planning: locks placement, hides the planning overlays and starts the clock at 1x. */
   startMission(): boolean;
   /** Back to planning: stops and resets the clock and everything built up during the mission. */
@@ -78,6 +93,7 @@ export function addMissionRuntime(context: AppContext, clutter: ClutterFile, kit
   };
   const linkCache = new LinkCache();
   const missionState = new MissionState();
+  const tunings = new Map<string, ReceiverTuning>();
   const rebuilt = new EventEmitter<void>();
   const sensorVersions = new Map<string, number>();
   let emitters: SimEmitter[] = [];
@@ -87,6 +103,7 @@ export function addMissionRuntime(context: AppContext, clutter: ClutterFile, kit
     scenarioSeed = settings.seed ?? defaultScenarioSeed(context.terrain.seed);
     emitters = buildMissionEmitters(state.emitters, data.threats, clutter.emitters, scenarioSeed, engine.missionLengthS);
     linkCache.clear();
+    tunings.clear();
     engine.reset();
     missionState.reset();
     missionState.setPhase('plan');
@@ -111,35 +128,70 @@ export function addMissionRuntime(context: AppContext, clutter: ClutterFile, kit
     engine.advance(ticker.deltaMS);
   });
 
-  const sourcesFor = (sensor: Readonly<PlacedSensor>): SpectrumSource[] => {
-    const sensorType = state.sensorTypeOf(sensor.id);
-    const rx: Station = sensorStation(sensorType, sensor);
+  const linkFor = (sensor: Readonly<PlacedSensor>, emitter: SimEmitter): LinkResult => {
     const rxVersion = sensorVersions.get(sensor.id) ?? 0;
-    const terrain = context.terrain;
-    const timeS = engine.timeS;
-    const movingVersion = Math.floor(engine.timeMs / MOVING_LINK_REFRESH_MS);
-    const sources: SpectrumSource[] = [];
-    for (const emitter of emitters) {
-      const txVersion = emitter.path === null ? 0 : movingVersion;
-      const link = linkCache.get(sensor.id, rxVersion, emitter.id, txVersion, () => {
-        const position = emitterPositionAt(emitter, timeS);
-        const tx: Station = {
-          xM: position.xM,
-          yM: position.yM,
-          antennaHeightM: emitter.antennaHeightM,
-          antenna: { kind: 'omni', gainDbi: emitter.antennaGainDbi },
-          txPowerDbm: emitter.txPowerDbm,
-        };
-        return computeLink(tx, rx, emitter.freqMhz, terrain, {
-          bandwidthHz: emitter.bandwidthHz,
-          vegetation: data.vegetation,
-          shadowingEnabled: state.shadowingEnabled,
-          miscLossDb: data.scenario.miscLossDb,
-        });
+    const txVersion = emitter.path === null ? 0 : Math.floor(engine.timeMs / MOVING_LINK_REFRESH_MS);
+    return linkCache.get(sensor.id, rxVersion, emitter.id, txVersion, () => {
+      const rx: Station = sensorStation(state.sensorTypeOf(sensor.id), sensor);
+      const terrain = context.terrain;
+      const timeS = engine.timeS;
+      const position = emitterPositionAt(emitter, timeS);
+      const tx: Station = {
+        xM: position.xM,
+        yM: position.yM,
+        antennaHeightM: emitter.antennaHeightM,
+        antenna: { kind: 'omni', gainDbi: emitter.antennaGainDbi },
+        txPowerDbm: emitter.txPowerDbm,
+      };
+      return computeLink(tx, rx, emitter.freqMhz, terrain, {
+        bandwidthHz: emitter.bandwidthHz,
+        vegetation: data.vegetation,
+        shadowingEnabled: state.shadowingEnabled,
+        miscLossDb: data.scenario.miscLossDb,
+        externalNoise: settings.externalNoise,
       });
-      sources.push({ emitter, prDbm: link.prDbm });
-    }
+    });
+  };
+
+  const sourcesFor = (sensor: Readonly<PlacedSensor>): SpectrumSource[] => {
+    const sources: SpectrumSource[] = [];
+    for (const emitter of emitters) sources.push({ emitter, prDbm: linkFor(sensor, emitter).prDbm });
     return sources;
+  };
+
+  const takeTeamBearing: MissionRuntime['takeBearing'] = (sensorId, trackId) => {
+    const sensor = state.getSensor(sensorId);
+    const track = missionState.getTrack(trackId);
+    const emitter = emitters.find((candidate) => candidate.id === track?.truthEmitterId);
+    if (sensor === undefined || track === undefined) return { ok: false, reason: 'no-track', snrDb: null };
+    const kitReceiver = kitFor(sensor);
+    const tuning = tunings.get(sensorId);
+    if (emitter === undefined) {
+      // The track was tagged on noise: there is nothing to take a bearing on.
+      return { ok: false, reason: kitReceiver.df.kind === 'none' ? 'no-df' : 'no-signal', snrDb: null };
+    }
+    const link = linkFor(sensor, emitter);
+    const position = emitterPositionAt(emitter, engine.timeS);
+    const outcome = takeBearing({
+      missionSeed: scenarioSeed,
+      teamId: sensor.id,
+      trackId,
+      emitter,
+      df: kitReceiver.df.kind === 'none' ? null : { sigmaMinDeg: kitReceiver.df.sigmaMinDeg, kDeg: kitReceiver.df.kDeg, manual: kitReceiver.df.kind === 'manual' },
+      snrReqDb: kitReceiver.snrReqDb,
+      centerMhz: tuning?.centerMhz ?? Number.NaN,
+      ibwMhz: kitReceiver.ibwMhz,
+      timeS: engine.timeS,
+      tickIndex: engine.tickIndex,
+      originXM: sensor.xM,
+      originYM: sensor.yM,
+      trueBearingDeg: bearingDeg(sensor.xM, sensor.yM, position.xM, position.yM),
+      antennaAzimuthDeg: sensor.azimuthDeg,
+      linkSnrDb: link.snrDb,
+      losClear: link.losClear,
+    });
+    if (!outcome.ok) return outcome;
+    return { ok: true, lob: missionState.addLob(outcome.lob) };
   };
 
   const runtime: MissionRuntime = {
@@ -155,6 +207,12 @@ export function addMissionRuntime(context: AppContext, clutter: ClutterFile, kit
     settings,
     kit,
     linkCache,
+    getTuning: (sensorId) => tunings.get(sensorId) ?? null,
+    setTuning: (sensorId, tuning) => {
+      tunings.set(sensorId, tuning);
+    },
+    linkFor,
+    takeBearing: takeTeamBearing,
     kitFor,
     receiverFor,
     startMission: () => {
@@ -185,6 +243,7 @@ export function addMissionRuntime(context: AppContext, clutter: ClutterFile, kit
     })),
     cache: { size: linkCache.size, hits: linkCache.hits, misses: linkCache.misses },
     tracks: missionState.tracks,
+    lobs: missionState.lobs,
     selectedTrackId: missionState.selectedTrackId,
   }));
   return runtime;

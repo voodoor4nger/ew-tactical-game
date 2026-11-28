@@ -5,6 +5,7 @@
  */
 import { Emitter as EventEmitter } from '../render/emitter';
 import type { Unsubscribe } from '../render/emitter';
+import type { Lob } from '../df/bearing';
 import { trackFromTag } from '../spectrum/tracks';
 import type { SignalTrack, TagRequest, TrackIdentity } from '../spectrum/tracks';
 
@@ -13,6 +14,8 @@ export type MissionPhase = 'plan' | 'execute';
 
 export interface MissionStateEvents {
   phaseChanged: MissionPhase;
+  /** The list of lines of bearing changed. */
+  lobsChanged: readonly Lob[];
   /** The list of tracks changed (added, removed, identified, seen again). */
   tracksChanged: readonly SignalTrack[];
   /** Id of the selected track, or null. */
@@ -28,8 +31,11 @@ export class MissionState {
   private selectedId: string | null = null;
   private nextTrackNumber = 1;
   private currentPhase: MissionPhase = 'plan';
+  private lobList: Lob[] = [];
+  private nextLobNumber = 1;
   private readonly events: EmitterMap = {
     phaseChanged: new EventEmitter<MissionPhase>(),
+    lobsChanged: new EventEmitter<readonly Lob[]>(),
     tracksChanged: new EventEmitter<readonly SignalTrack[]>(),
     trackSelectionChanged: new EventEmitter<string | null>(),
   };
@@ -47,6 +53,25 @@ export class MissionState {
     this.currentPhase = phase;
     this.events.phaseChanged.emit(phase);
     return true;
+  }
+
+  /** Every line of bearing of the mission, oldest first. */
+  get lobs(): readonly Lob[] {
+    return this.lobList;
+  }
+
+  /** Bearings taken on one track. */
+  lobsOfTrack(trackId: string): Lob[] {
+    return this.lobList.filter((lob) => lob.trackId === trackId);
+  }
+
+  /** Stores a bearing, numbers it (L1, L2, ...) and returns it. */
+  addLob(lob: Omit<Lob, 'id'>): Lob {
+    const stored: Lob = { id: `L${this.nextLobNumber}`, ...lob };
+    this.nextLobNumber += 1;
+    this.lobList = [...this.lobList, stored];
+    this.events.lobsChanged.emit(this.lobList);
+    return stored;
   }
 
   get tracks(): readonly SignalTrack[] {
@@ -106,6 +131,11 @@ export class MissionState {
     const hadTracks = this.trackList.length > 0;
     this.trackList = [];
     this.nextTrackNumber = 1;
+    if (this.lobList.length > 0) {
+      this.lobList = [];
+      this.events.lobsChanged.emit(this.lobList);
+    }
+    this.nextLobNumber = 1;
     if (hadTracks) this.events.tracksChanged.emit(this.trackList);
     if (this.selectedId !== null) {
       this.selectedId = null;

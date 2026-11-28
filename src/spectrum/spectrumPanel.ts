@@ -3,6 +3,7 @@
  * receiver, with tuning controls and a marker. Docked under the map.
  */
 import type { PlacedSensor } from '../data/types';
+import { BEARING_FAILURE_TEXT } from '../df/bearing';
 import type { MissionRuntime } from '../game/missionRuntime';
 import { streamSeed } from '../sim/random';
 import type { AppContext } from '../ui/appContext';
@@ -129,7 +130,12 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
   tagButton.id = 'spectrum-tag';
   tagButton.disabled = true;
   const tagGroup = make('div', 'spectrum-tag-group');
-  tagGroup.append(labelled('Hopper (tag the whole span)', hopToggle), tagButton);
+  const bearingButton = make('button', 'btn spectrum-tag', 'Take bearing');
+  bearingButton.type = 'button';
+  bearingButton.id = 'spectrum-bearing';
+  const bearingNote = make('span', 'spectrum-bearing-note');
+  bearingNote.id = 'spectrum-bearing-note';
+  tagGroup.append(labelled('Hopper (tag the whole span)', hopToggle), tagButton, bearingButton, bearingNote);
   header.append(title, receiverNote, controls, markerReadout, tagGroup);
 
   const body = make('div', 'spectrum-body');
@@ -159,7 +165,6 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
   const trace = new Float32Array(SPECTRUM_BIN_COUNT).fill(Number.NaN);
   const maxHold = new Float32Array(SPECTRUM_BIN_COUNT).fill(Number.NaN);
   const rowLevels = new Float32Array(SPECTRUM_BIN_COUNT).fill(Number.NaN);
-  const tunings = new Map<string, ReceiverTuning>();
   let sensor: Readonly<PlacedSensor> | null = null;
   let receiver: ReceiverSpec | null = null;
   let tuning: ReceiverTuning | null = null;
@@ -209,7 +214,7 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
       sweepStartMs: engine.timeMs,
       sweepRateFactor: 1,
     });
-    tunings.set(sensor.id, tuning);
+    runtime.setTuning(sensor.id, tuning);
     resetDisplay();
     showTuning();
   };
@@ -246,14 +251,15 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
       rbwSelect.append(option);
     }
     tuning = clampTuning(receiver, {
-      ...(tunings.get(sensor.id) ?? DEFAULT_TUNING),
+      ...(runtime.getTuning(sensor.id) ?? DEFAULT_TUNING),
       sweepStartMs: engine.timeMs,
       sweepRateFactor: 1,
     });
-    tunings.set(sensor.id, tuning);
+    runtime.setTuning(sensor.id, tuning);
     resetDisplay();
     showTuning();
     showMarker();
+    showBearingState();
   };
 
   // --- simulation tick ------------------------------------------------------------
@@ -405,8 +411,31 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
     });
     hopToggle.checked = false;
   });
+  /** Whether a bearing can be asked for: DF-capable kit and a selected track. */
+  const showBearingState = (): void => {
+    const hasDf = receiver !== null && receiver.df !== 'none';
+    const track = runtime.state.selectedTrack;
+    bearingButton.hidden = !hasDf;
+    bearingButton.disabled = track === null;
+    bearingButton.title = track === null ? 'Select a track in the Signals list first' : `Take a bearing on ${track.id}`;
+    if (!hasDf) bearingNote.textContent = '';
+  };
+  bearingButton.addEventListener('click', () => {
+    const track = runtime.state.selectedTrack;
+    if (sensor === null || track === null) return;
+    const outcome = runtime.takeBearing(sensor.id, track.id);
+    if (outcome.ok) {
+      bearingNote.textContent =
+        `${outcome.lob.id}: ${outcome.lob.bearingDeg.toFixed(1)}° ±${outcome.lob.sigmaDeg.toFixed(1)}° on ${track.id} (SNR ${outcome.lob.snrDb.toFixed(0)} dB)`;
+    } else {
+      bearingNote.textContent =
+        outcome.reason === 'no-track' ? 'Select a track first' : BEARING_FAILURE_TEXT[outcome.reason] +
+          (outcome.snrDb !== null ? ` (SNR ${outcome.snrDb.toFixed(0)} dB)` : '');
+    }
+  });
   runtime.state.on('trackSelectionChanged', () => {
     dirty = true;
+    showBearingState();
   });
   runtime.state.on('tracksChanged', () => {
     dirty = true;
@@ -420,9 +449,6 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
   applyPhase();
 
   state.on('selectionChanged', selectSensor);
-  state.on('sensorRemoved', (removed) => {
-    tunings.delete(removed.id);
-  });
   runtime.onRebuilt(() => {
     if (tuning !== null) tuning = { ...tuning, sweepStartMs: 0 };
     resetDisplay();

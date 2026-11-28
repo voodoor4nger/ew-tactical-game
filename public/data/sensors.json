@@ -1,0 +1,24 @@
+[
+  {
+    "id": "SENTRY-O",
+    "description": "Omni receiver",
+    "freqMinMhz": 20,
+    "freqMaxMhz": 3000,
+    "antenna": { "kind": "omni", "gainDbi": 0 },
+    "noiseFigureDb": 8,
+    "snrReqDb": 10,
+    "antennaHeightM": 3,
+    "rotatable": false
+  },
+  {
+    "id": "SENTRY-D",
+    "description": "Directional receiver, rotatable",
+    "freqMinMhz": 20,
+    "freqMaxMhz": 3000,
+    "antenna": { "kind": "directional", "gainDbi": 10, "beamwidthDeg": 30, "frontToBackDb": 20 },
+    "noiseFigureDb": 6,
+    "snrReqDb": 8,
+    "antennaHeightM": 3,
+    "rotatable": true
+  }
+]

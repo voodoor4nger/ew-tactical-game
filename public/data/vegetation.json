@@ -1,0 +1,24 @@
+{
+  "note": "Game-tuned starting values, not authoritative. Only the shape of the model, A_veg = A_max * (1 - exp(-d_veg * gamma / A_max)), follows the ITU-R P.833 exponential form; gamma and A_max were picked for gameplay and are not measured data.",
+  "canopyHeightM": 15,
+  "classes": [
+    {
+      "landCover": 1,
+      "name": "light woodland",
+      "bands": [
+        { "freqMinMhz": 30, "freqMaxMhz": 88, "gammaDbPerM": 0.02, "aMaxDb": 10 },
+        { "freqMinMhz": 225, "freqMaxMhz": 400, "gammaDbPerM": 0.06, "aMaxDb": 18 },
+        { "freqMinMhz": 1000, "freqMaxMhz": 3000, "gammaDbPerM": 0.15, "aMaxDb": 30 }
+      ]
+    },
+    {
+      "landCover": 2,
+      "name": "dense forest",
+      "bands": [
+        { "freqMinMhz": 30, "freqMaxMhz": 88, "gammaDbPerM": 0.05, "aMaxDb": 15 },
+        { "freqMinMhz": 225, "freqMaxMhz": 400, "gammaDbPerM": 0.12, "aMaxDb": 28 },
+        { "freqMinMhz": 1000, "freqMaxMhz": 3000, "gammaDbPerM": 0.30, "aMaxDb": 40 }
+      ]
+    }
+  ]
+}

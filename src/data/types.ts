@@ -1,0 +1,409 @@
+/**
+ * Shared type contract for the EW tactical prototype.
+ *
+ * Pure data only: nothing in this file may touch the DOM, PixiJS or the worker
+ * global scope, so it can be imported from the main thread, the sim worker and
+ * unit tests alike.
+ *
+ * Conventions used across the whole code base
+ * -------------------------------------------
+ * Units     Every numeric name carries its unit: Dbm, Dbi, Db, Mhz, Hz, M (metres),
+ *           Km, Deg, Ms. Ratios, counts and indices are unit-less.
+ * World     Local metres on a flat grid (no lat/lon). Origin = north-west (top-left)
+ *           corner of the map, +x = east (increasing column), +y = south (increasing row).
+ * Rasters   Row-major typed arrays, index = row * widthCells + col. Cell (col,row)
+ *           covers [col*cellSizeM, (col+1)*cellSizeM) x [row*cellSizeM, (row+1)*cellSizeM)
+ *           and its sample value sits at the cell centre.
+ * Bearings  Degrees clockwise from north (north = -y = up on the map), in [0, 360).
+ * Heights   "ElevM" = metres above the map datum; "HeightM" = metres above local ground.
+ */
+
+// ---------------------------------------------------------------------------
+// Map / terrain
+// ---------------------------------------------------------------------------
+
+/** Default map size from the spec: 512 x 512 cells at 30 m (about 15 x 15 km). */
+export const MAP_WIDTH_CELLS = 512;
+export const MAP_HEIGHT_CELLS = 512;
+export const CELL_SIZE_M = 30;
+
+/** Land-cover classes stored in `Terrain.landCover`. */
+export const LandCover = {
+  /** Open ground / grass. No vegetation loss. */
+  Open: 0,
+  /** Light woodland. Vegetation loss applies. */
+  LightWoodland: 1,
+  /** Dense forest. Vegetation loss applies. */
+  DenseForest: 2,
+  /** Water. Treated as open for propagation. */
+  Water: 3,
+  /** Built-up. Treated as open for propagation in this prototype; rendered distinctly. */
+  BuiltUp: 4,
+} as const;
+
+export type LandCoverClass = (typeof LandCover)[keyof typeof LandCover];
+
+export const LAND_COVER_COUNT = 5;
+
+/** Human-readable names, indexed by land-cover class. */
+export const LAND_COVER_NAMES: readonly string[] = [
+  'open / grass',
+  'light woodland',
+  'dense forest',
+  'water',
+  'built-up',
+];
+
+/**
+ * Procedural terrain. Rasters are typed arrays (never per-cell objects) so they
+ * can be transferred to the sim worker.
+ */
+export interface Terrain {
+  /** Seed the terrain was generated from (unsigned 32-bit integer). */
+  readonly seed: number;
+  readonly widthCells: number;
+  readonly heightCells: number;
+  readonly cellSizeM: number;
+  /** Ground elevation above datum (m), row-major, length widthCells * heightCells. */
+  readonly elevationM: Float32Array;
+  /** Land-cover class per cell (`LandCover` values), row-major, same length. */
+  readonly landCover: Uint8Array;
+  readonly minElevationM: number;
+  readonly maxElevationM: number;
+}
+
+// ---------------------------------------------------------------------------
+// Stations and antennas
+// ---------------------------------------------------------------------------
+
+/** Omnidirectional antenna: constant gain at every azimuth. */
+export interface OmniAntennaSpec {
+  readonly kind: 'omni';
+  readonly gainDbi: number;
+}
+
+/**
+ * Directional antenna with a cosine-power azimuth pattern.
+ * G(theta) = gainDbi + 10 * n * log10(cos(theta)) for |theta| < 90 deg, where n is
+ * chosen so that the half-power (-3 dB) full beamwidth equals `beamwidthDeg`; the
+ * pattern is floored at gainDbi - frontToBackDb (side/back lobes). Elevation
+ * pattern is out of scope.
+ */
+export interface DirectionalAntennaSpec {
+  readonly kind: 'directional';
+  /** Peak (boresight) gain. */
+  readonly gainDbi: number;
+  /** Full half-power beamwidth in azimuth. */
+  readonly beamwidthDeg: number;
+  /** Peak gain minus the side/back-lobe floor. */
+  readonly frontToBackDb: number;
+}
+
+export type AntennaSpec = OmniAntennaSpec | DirectionalAntennaSpec;
+
+/**
+ * One end of a radio link. The same shape is used for the transmitter and the
+ * receiver; role-specific fields are only read for the role the station plays in
+ * a given `computeLink` call (and `computeLink` throws if a required one is missing).
+ */
+export interface Station {
+  xM: number;
+  yM: number;
+  /** Antenna height above local ground (m). */
+  antennaHeightM: number;
+  antenna: AntennaSpec;
+  /** Boresight azimuth for directional antennas (deg clockwise from north). Default 0. */
+  azimuthDeg?: number;
+  /** Transmitter output power (dBm). Required when the station is the TX end. */
+  txPowerDbm?: number;
+  /** Receiver noise figure (dB). Required when the station is the RX end. */
+  noiseFigureDb?: number;
+  /** SNR at which Pd = 0.5 (dB). Required when the station is the RX end. */
+  snrReqDb?: number;
+}
+
+// ---------------------------------------------------------------------------
+// Vegetation table (game-tuned, not authoritative)
+// ---------------------------------------------------------------------------
+
+export interface VegetationBand {
+  readonly freqMinMhz: number;
+  readonly freqMaxMhz: number;
+  /** Specific attenuation for short vegetated paths (dB/m). */
+  readonly gammaDbPerM: number;
+  /** Maximum (saturated) excess attenuation (dB). */
+  readonly aMaxDb: number;
+}
+
+export interface VegetationClassEntry {
+  /** `LandCover.LightWoodland` (1) or `LandCover.DenseForest` (2). */
+  readonly landCover: number;
+  readonly name: string;
+  /** Bands sorted by ascending frequency, non-overlapping. */
+  readonly bands: readonly VegetationBand[];
+}
+
+export interface VegetationTable {
+  /** Provenance note. The values are game-tuned, not authoritative. */
+  readonly note: string;
+  /** Canopy height: the ray is "in vegetation" when it is lower than this above ground (m). */
+  readonly canopyHeightM: number;
+  readonly classes: readonly VegetationClassEntry[];
+}
+
+// ---------------------------------------------------------------------------
+// Path profile and link budget
+// ---------------------------------------------------------------------------
+
+/**
+ * Terrain profile sampled along the straight TX -> RX line (struct of arrays).
+ * Instances are reusable as scratch workspaces: `count` says how many leading
+ * entries of each array are valid.
+ *
+ * The obstacle elevation that the ray has to clear at sample i is
+ * `groundElevM[i] + bulgeM[i]` (terrain plus earth bulge, effective earth radius).
+ */
+export interface PathProfile {
+  /** Number of valid samples (>= 2). The arrays may be longer than this. */
+  count: number;
+  /** Horizontal TX -> RX distance (m). */
+  totalDistM: number;
+  /** Sample spacing (m) = totalDistM / (count - 1); never more than one terrain cell. */
+  stepM: number;
+  /** TX antenna elevation above datum (m): ground at TX + antenna height. */
+  txAntennaElevM: number;
+  /** RX antenna elevation above datum (m): ground at RX + antenna height. */
+  rxAntennaElevM: number;
+  /** Horizontal distance of each sample from the TX (m). distM[0] = 0. */
+  distM: Float64Array;
+  /** Bilinear ground elevation at each sample (m above datum), without earth curvature. */
+  groundElevM: Float64Array;
+  /** Earth bulge at each sample for the full path (m): d1*d2 / (2*k*R). Zero at both ends. */
+  bulgeM: Float64Array;
+  /** Elevation of the straight TX -> RX ray at each sample (m above datum). */
+  rayElevM: Float64Array;
+  /** Land-cover class of the cell under each sample (nearest cell). */
+  landCover: Uint8Array;
+}
+
+export interface LinkOptions {
+  /** Receiver noise bandwidth, taken equal to the emitter's signal bandwidth (Hz). */
+  bandwidthHz: number;
+  /** Vegetation attenuation table. */
+  vegetation: VegetationTable;
+  /** Apply the deterministic log-normal shadowing term. */
+  shadowingEnabled: boolean;
+  /** Shadowing standard deviation (dB). Default 6. */
+  shadowingSigmaDb?: number;
+  /** L_misc: fixed miscellaneous losses (dB). Default 0. */
+  miscLossDb?: number;
+  /** Effective-earth-radius factor k. Default 4/3. */
+  kFactor?: number;
+  /** Maximum number of knife edges for the Deygout construction. Default 3. */
+  maxDiffractionEdges?: number;
+  /**
+   * Optional reusable profile buffers. Pass one in hot loops (coverage) to avoid
+   * allocating per call; `computeLink` grows or replaces it if it is too small.
+   */
+  workspace?: PathProfile;
+}
+
+/** One knife edge selected by the Deygout construction. */
+export interface DiffractionEdge {
+  /** 'main' = dominant edge of the full path; the others are the sub-path edges. */
+  role: 'main' | 'txSide' | 'rxSide';
+  /** Index of the profile sample acting as the edge. */
+  sampleIndex: number;
+  /** Horizontal distance of the edge from the TX (m). */
+  distM: number;
+  /** Ground elevation at the edge (m above datum), without earth bulge. */
+  groundElevM: number;
+  /** Edge height above the ray of its (sub-)path, earth bulge included (m). Negative = below the ray. */
+  heightAboveRayM: number;
+  /** Fresnel-Kirchhoff diffraction parameter of the edge. */
+  v: number;
+  /** Knife-edge loss J(v) of the edge (dB). */
+  lossDb: number;
+}
+
+/**
+ * Every term of the link budget, reported separately so the UI can show the full
+ * breakdown:
+ *
+ *   prDbm = txPowerDbm + txGainDbi + rxGainDbi
+ *           - fsplDb - diffractionDb - vegetationDb - shadowDb - miscLossDb
+ *   snrDb = prDbm - noiseDbm
+ */
+export interface LinkResult {
+  // --- geometry -----------------------------------------------------------
+  freqMhz: number;
+  /** Horizontal (ground) distance TX -> RX (m). */
+  distM: number;
+  /** 3-D distance between the antennas (m). Used for free-space loss. */
+  slantDistM: number;
+  /** Bearing from TX to RX (deg clockwise from north). */
+  bearingTxToRxDeg: number;
+  /** Bearing from RX to TX (deg clockwise from north). */
+  bearingRxToTxDeg: number;
+
+  // --- budget terms -------------------------------------------------------
+  txPowerDbm: number;
+  /** TX antenna gain toward the RX (dBi). */
+  txGainDbi: number;
+  /** RX antenna gain toward the TX (dBi). */
+  rxGainDbi: number;
+  /** Free-space path loss (dB). */
+  fsplDb: number;
+  /** Total terrain diffraction loss (dB), sum over `diffractionEdges`. */
+  diffractionDb: number;
+  /** Knife edges used by the Deygout construction (0 to 3). */
+  diffractionEdges: DiffractionEdge[];
+  /** Vegetation (foliage) loss (dB). */
+  vegetationDb: number;
+  /** Total path length inside vegetation (m) = vegLightDistM + vegDenseDistM. */
+  vegDistM: number;
+  /** Path length inside light woodland (m). */
+  vegLightDistM: number;
+  /** Path length inside dense forest (m). */
+  vegDenseDistM: number;
+  /** Shadowing as a signed loss (dB): positive = extra loss. 0 when disabled. */
+  shadowDb: number;
+  /** L_misc (dB). */
+  miscLossDb: number;
+
+  // --- results ------------------------------------------------------------
+  /** Received power (dBm). */
+  prDbm: number;
+  /** Receiver noise floor (dBm) = -174 + 10 log10(BW_Hz) + NF. */
+  noiseDbm: number;
+  bandwidthHz: number;
+  snrDb: number;
+  /** Receiver's required SNR (dB), the Pd = 0.5 point. */
+  snrReqDb: number;
+  /** Probability of detection, logistic in (snrDb - snrReqDb). */
+  pd: number;
+
+  // --- clearance ----------------------------------------------------------
+  /** Radio line of sight: true when minFresnelRatio >= 0.6 (below 0.6 means obstructed). */
+  losClear: boolean;
+  /** Geometric line of sight: the straight ray clears terrain + earth bulge everywhere. */
+  geometricLos: boolean;
+  /**
+   * Minimum over the path of (ray clearance above terrain + bulge) / (first Fresnel
+   * zone radius). Negative when the ray is blocked. +Infinity for degenerate
+   * (shorter than one sample step) paths.
+   */
+  minFresnelRatio: number;
+  /** Distance from the TX at which the minimum ratio occurs (m). */
+  minFresnelDistM: number;
+}
+
+// ---------------------------------------------------------------------------
+// Catalogue data loaded from public/data/*.json (all systems are fictional)
+// ---------------------------------------------------------------------------
+
+/** Frequency-hopping parameters. Metadata only in this prototype. */
+export interface HoppingSpec {
+  readonly channels: number;
+  readonly dwellMs: number;
+}
+
+/** A fictional enemy emitter type (`threats.json`). */
+export interface ThreatType {
+  readonly id: string;
+  readonly description: string;
+  readonly freqMinMhz: number;
+  readonly freqMaxMhz: number;
+  /** Frequency used for link and coverage calculations (MHz). */
+  readonly nominalFreqMhz: number;
+  readonly txPowerDbm: number;
+  readonly antennaGainDbi: number;
+  /** Antenna height above ground (m). */
+  readonly antennaHeightM: number;
+  readonly airborne: boolean;
+  /** Occupied signal bandwidth (Hz). */
+  readonly bandwidthHz: number;
+  /** null = fixed frequency. */
+  readonly hopping: HoppingSpec | null;
+}
+
+/** A player sensor type (`sensors.json`). */
+export interface SensorType {
+  readonly id: string;
+  readonly description: string;
+  readonly freqMinMhz: number;
+  readonly freqMaxMhz: number;
+  readonly antenna: AntennaSpec;
+  readonly noiseFigureDb: number;
+  /** SNR at which Pd = 0.5 (dB). */
+  readonly snrReqDb: number;
+  /** Mast height above ground (m). */
+  readonly antennaHeightM: number;
+  /** True when the player can rotate the antenna boresight. */
+  readonly rotatable: boolean;
+}
+
+/**
+ * How a scenario emitter's nominal position is adjusted to the generated terrain:
+ *  - 'none'        use the nominal position as is (e.g. airborne emitters)
+ *  - 'land'        nearest cell that is not water
+ *  - 'denseForest' nearest dense-forest cell
+ *  - 'masked'      most terrain-sheltered land cell near the nominal position
+ */
+export type EmitterSnapRule = 'none' | 'land' | 'denseForest' | 'masked';
+
+/** An emitter as authored in `scenario.json`. */
+export interface ScenarioEmitter {
+  readonly id: string;
+  /** `ThreatType.id` */
+  readonly threatId: string;
+  readonly label: string;
+  /** Nominal position (m). */
+  readonly xM: number;
+  readonly yM: number;
+  /** Operating frequency (MHz). Defaults to the threat type's nominal frequency. */
+  readonly freqMhz?: number;
+  readonly snap: EmitterSnapRule;
+}
+
+export interface Scenario {
+  readonly name: string;
+  readonly defaultSeed: number;
+  readonly maxSensors: number;
+  /** L_misc applied to every link (dB). */
+  readonly miscLossDb: number;
+  readonly emitters: readonly ScenarioEmitter[];
+}
+
+export interface GameData {
+  readonly threats: readonly ThreatType[];
+  readonly sensors: readonly SensorType[];
+  readonly vegetation: VegetationTable;
+  readonly scenario: Scenario;
+}
+
+// ---------------------------------------------------------------------------
+// Live game entities
+// ---------------------------------------------------------------------------
+
+/** A sensor the player has placed on the map. */
+export interface PlacedSensor {
+  readonly id: string;
+  /** `SensorType.id` */
+  readonly typeId: string;
+  xM: number;
+  yM: number;
+  /** Boresight azimuth (deg clockwise from north). Only meaningful for directional sensors. */
+  azimuthDeg: number;
+}
+
+/** A scenario emitter resolved against the generated terrain (snap rule applied). */
+export interface Emitter {
+  readonly id: string;
+  /** `ThreatType.id` */
+  readonly threatId: string;
+  readonly label: string;
+  readonly xM: number;
+  readonly yM: number;
+  readonly freqMhz: number;
+}

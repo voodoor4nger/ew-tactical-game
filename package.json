@@ -1,0 +1,23 @@
+{
+  "name": "ew-tactical-game",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Browser prototype of an electronic warfare tactical game with physically grounded RF propagation.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "pixi.js": "^8.23.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}

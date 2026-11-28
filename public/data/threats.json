@@ -1,0 +1,41 @@
+[
+  {
+    "id": "KESTREL-7",
+    "description": "VHF manpack radio, frequency hopping",
+    "freqMinMhz": 30,
+    "freqMaxMhz": 88,
+    "nominalFreqMhz": 59,
+    "txPowerDbm": 37,
+    "antennaGainDbi": 0,
+    "antennaHeightM": 2,
+    "airborne": false,
+    "bandwidthHz": 25000,
+    "hopping": { "channels": 50, "dwellMs": 10 }
+  },
+  {
+    "id": "MAGPIE-3",
+    "description": "UHF tactical datalink, fixed frequency",
+    "freqMinMhz": 300,
+    "freqMaxMhz": 400,
+    "nominalFreqMhz": 350,
+    "txPowerDbm": 43,
+    "antennaGainDbi": 3,
+    "antennaHeightM": 8,
+    "airborne": false,
+    "bandwidthHz": 200000,
+    "hopping": null
+  },
+  {
+    "id": "HERON-12",
+    "description": "L-band drone control link, airborne",
+    "freqMinMhz": 1200,
+    "freqMaxMhz": 1400,
+    "nominalFreqMhz": 1300,
+    "txPowerDbm": 30,
+    "antennaGainDbi": 2,
+    "antennaHeightM": 120,
+    "airborne": true,
+    "bandwidthHz": 2000000,
+    "hopping": null
+  }
+]

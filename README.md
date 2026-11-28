@@ -263,6 +263,26 @@ the same mission.
   phase lines, objective) keeps its scenario coordinates, so on a coast or lake map
   it can run across water.
 
+## Missions
+
+The **Missions** button in the top bar lists the missions. Each is played on its own
+map and has its own address, so a mission can be shared as a link
+(`?mission=coastal-raid`).
+
+| Mission | Map | What is different |
+|---|---|---|
+| Ridgeline Watch | river valley, temperate | Battalion attack across a river. Six targets to locate, a command post datalink to disrupt, a drone link to degrade. The default, and the one to learn on |
+| Coastal Raid | coast, temperate | Brigade attack from the hills to a port. The command post to disrupt sits on a hill with few clear paths to it (about one friendly site in twenty reaches it), and a team the enemy's direction finders hit is lost, not relocated |
+| Highland Screen | highlands, boreal forest | A defence: the front does not move, nothing has a deadline, 15 minutes. Two drones over your own positions to degrade, four ground targets in forest and broken ground, two enemy DF sites |
+
+A mission is a scenario file in the sandbox's save format (scenario plus clutter)
+under `public/data/missions/`, listed in `missions/index.json`; the scenario's
+`terrain` block names the landform and biome of its map. `tests/game-missions.test.ts`
+keeps every listed mission playable: each target can be heard by a DF set from at
+least 20 friendly sites that cross on it at 45 degrees or more, each jamming
+objective can be met from some friendly sites but from fewer than half, and the
+mission runs to its end.
+
 ## Scenario
 
 `public/data/scenario.json` (schema version 2) holds "Ridgeline Watch": the
@@ -319,7 +339,8 @@ src/
              teams, tasks, enemyDf, exposure (the older meter, used when a scenario has
              no DF sites), operation, objectives, objectivesPanel,
              scoring, threatCards,
-             missionScreens (brief, cards, debrief), planPanel, teamPanel,
+             missions (the mission list and each mission's map),
+             missionScreens (missions, brief, cards, debrief), planPanel, teamPanel,
              timeControls
   editor/    sandbox, scenarioIO, draft
   render/    PixiJS: mapLayer, contours, overlays, operationLayer, lobLayer,
@@ -378,5 +399,5 @@ takes about 57 ms, the full coverage map about 0.9 s and a full viewshed about
   the terrain, antenna elevation patterns.
 - **TDOA / FDOA geolocation** alongside bearings.
 - **Smarter enemy.** Emission control, deception emitters, counter-fire on exposed teams, a manoeuvre that reacts to your fixes.
-- **More scenarios**, balanced with the sandbox editor, and a seed-independent balance pass.
+- **More missions and a campaign.** Two more missions ship now; a mission generator that lays one out on any seed, and teams that carry over from mission to mission, are the next steps.
 - **Real terrain.** Import of real-world elevation and land-cover data.

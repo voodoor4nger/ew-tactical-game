@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "note": "The missions of the game. The first is the default (scenario.json); the others are scenario files in the sandbox's save format.",
+  "missions": [
+    {
+      "id": "ridgeline-watch",
+      "name": "Ridgeline Watch",
+      "file": null,
+      "landform": "River valley, temperate",
+      "summary": "Battalion attack across a river to a ridge. Six targets to locate, a command post datalink to disrupt and a drone link to degrade. The place to learn the game."
+    },
+    {
+      "id": "coastal-raid",
+      "name": "Coastal Raid",
+      "file": "missions/coastal-raid.json",
+      "landform": "Coast, temperate",
+      "summary": "Brigade attack from the hills down to a port. The command post that runs the defence sits on a hill with few clear paths to it, and the enemy's direction finders shoot to kill: a team they hit is lost."
+    },
+    {
+      "id": "highland-screen",
+      "name": "Highland Screen",
+      "file": "missions/highland-screen.json",
+      "landform": "Highlands, boreal forest",
+      "summary": "A defence. The front does not move and nothing has a deadline, but you have fifteen minutes and two reconnaissance drones over your own positions to blind, in forest and broken ground that hide everything."
+    }
+  ]
+}

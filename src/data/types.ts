@@ -599,7 +599,17 @@ export interface MissionSettings {
   readonly enemyDf?: EnemyDfSettings;
 }
 
+/** The landform and biome a scenario is laid out on. Absent parts follow the seed. */
+export interface ScenarioTerrain {
+  /** One of the landforms of src/terrain/landforms.ts, e.g. 'coast'. */
+  readonly archetype?: string;
+  /** One of the biomes of src/terrain/landforms.ts, e.g. 'boreal'. */
+  readonly biome?: string;
+}
+
 export interface Scenario {
+  /** The map the scenario was laid out on, beyond its seed. Absent: whatever the seed gives. */
+  readonly terrain?: ScenarioTerrain;
   /** Schema version of scenario.json. Absent means version 1 (no mission block). */
   readonly version?: number;
   /** Mission game settings (schema version 2). Absent: defaults apply. */

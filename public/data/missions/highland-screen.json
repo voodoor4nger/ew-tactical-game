@@ -1,0 +1,448 @@
+{
+  "format": "ew-tactical-scenario",
+  "version": 1,
+  "scenario": {
+    "version": 2,
+    "terrain": {
+      "archetype": "highlands",
+      "biome": "boreal"
+    },
+    "mission": {
+      "budgetPoints": 110,
+      "maxTeams": 4,
+      "missionLengthS": 900,
+      "setupTimeS": 180,
+      "externalNoise": "quietRural",
+      "seed": null,
+      "briefing": "3rd Battalion holds the glens east of the watershed and expects to be attacked at first light. The enemy is forming up in the forest to the west and flying two reconnaissance drones over our positions to find the battalion before it moves. You have fifteen minutes: find the two company nets and the two command posts so the guns can be laid on them, and blind the drones. Nothing here is overrun and nothing has a deadline, but every minute a drone flies free the battalion is being counted.",
+      "relocationChance": 0.5,
+      "scoring": {
+        "tightEllipseKm2": 2,
+        "minAccuracyFactor": 0.2,
+        "lateFactor": 0.4,
+        "misidentificationPenalty": 10,
+        "lostTeamPenalty": 20,
+        "forcedRelocationPenalty": 5
+      },
+      "enemyDf": {
+        "sites": [
+          {
+            "id": "DF1",
+            "xM": 6450,
+            "yM": 4650,
+            "reportsVia": "E3"
+          },
+          {
+            "id": "DF2",
+            "xM": 4500,
+            "yM": 9500,
+            "reportsVia": "E4"
+          }
+        ]
+      },
+      "objectives": [
+        {
+          "emitterId": "E1",
+          "task": "locate"
+        },
+        {
+          "emitterId": "E2",
+          "task": "locate"
+        },
+        {
+          "emitterId": "E3",
+          "task": "locate"
+        },
+        {
+          "emitterId": "E4",
+          "task": "locate"
+        },
+        {
+          "emitterId": "E5",
+          "task": "degrade",
+          "points": 25,
+          "durationS": 150,
+          "linkSnrDb": 40,
+          "description": "the control link of the northern HERON-12 drone"
+        },
+        {
+          "emitterId": "E6",
+          "task": "degrade",
+          "points": 25,
+          "durationS": 150,
+          "linkSnrDb": 40,
+          "description": "the control link of the southern HERON-12 drone"
+        }
+      ],
+      "paths": [
+        {
+          "emitterId": "E5",
+          "speedMps": 20,
+          "loop": true,
+          "waypoints": [
+            {
+              "xM": 6800,
+              "yM": 2600
+            },
+            {
+              "xM": 11200,
+              "yM": 2200
+            },
+            {
+              "xM": 11600,
+              "yM": 6200
+            },
+            {
+              "xM": 7200,
+              "yM": 6600
+            }
+          ]
+        },
+        {
+          "emitterId": "E6",
+          "speedMps": 20,
+          "loop": true,
+          "waypoints": [
+            {
+              "xM": 6600,
+              "yM": 9400
+            },
+            {
+              "xM": 11000,
+              "yM": 9000
+            },
+            {
+              "xM": 11400,
+              "yM": 13200
+            },
+            {
+              "xM": 6800,
+              "yM": 13000
+            }
+          ]
+        }
+      ],
+      "operation": {
+        "name": "Operation GRANITE WATCH",
+        "unitName": "3rd Battalion",
+        "echelon": "BN",
+        "summary": "Battalion defence of the glens: hold battle position GRANITE behind the watershed and break the attack when it comes.",
+        "friendlyReference": {
+          "xM": 13000,
+          "yM": 8000
+        },
+        "supportDistanceM": 1500,
+        "flot": [
+          {
+            "timeS": 0,
+            "line": [
+              {
+                "xM": 8600,
+                "yM": 0
+              },
+              {
+                "xM": 8200,
+                "yM": 4000
+              },
+              {
+                "xM": 8400,
+                "yM": 8000
+              },
+              {
+                "xM": 8000,
+                "yM": 12000
+              },
+              {
+                "xM": 8200,
+                "yM": 15360
+              }
+            ]
+          }
+        ],
+        "axis": [
+          {
+            "xM": 13200,
+            "yM": 7800
+          },
+          {
+            "xM": 10400,
+            "yM": 7900
+          }
+        ],
+        "objective": {
+          "name": "BP GRANITE",
+          "xM": 10200,
+          "yM": 7900
+        },
+        "phaseLines": [
+          {
+            "name": "PL SLATE",
+            "line": [
+              {
+                "xM": 11000,
+                "yM": 0
+              },
+              {
+                "xM": 10600,
+                "yM": 4000
+              },
+              {
+                "xM": 10800,
+                "yM": 8000
+              },
+              {
+                "xM": 10400,
+                "yM": 12000
+              },
+              {
+                "xM": 10600,
+                "yM": 15360
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "name": "Highland Screen",
+    "defaultSeed": 77,
+    "maxSensors": 4,
+    "miscLossDb": 0,
+    "defaultThreatId": "HERON-12",
+    "emitters": [
+      {
+        "id": "E1",
+        "threatId": "KESTREL-7",
+        "label": "KESTREL-7 / E1",
+        "xM": 5200,
+        "yM": 3300,
+        "snap": "denseForest"
+      },
+      {
+        "id": "E2",
+        "threatId": "KESTREL-7",
+        "label": "KESTREL-7 / E2",
+        "xM": 4600,
+        "yM": 10600,
+        "snap": "denseForest"
+      },
+      {
+        "id": "E3",
+        "threatId": "MAGPIE-3",
+        "label": "MAGPIE-3 / E3",
+        "xM": 6000,
+        "yM": 6400,
+        "snap": "land"
+      },
+      {
+        "id": "E4",
+        "threatId": "MAGPIE-3",
+        "label": "MAGPIE-3 / E4",
+        "xM": 3400,
+        "yM": 11800,
+        "snap": "land"
+      },
+      {
+        "id": "E5",
+        "threatId": "HERON-12",
+        "label": "HERON-12 / E5",
+        "xM": 6800,
+        "yM": 2600,
+        "snap": "none"
+      },
+      {
+        "id": "E6",
+        "threatId": "HERON-12",
+        "label": "HERON-12 / E6",
+        "xM": 6600,
+        "yM": 9400,
+        "snap": "none"
+      }
+    ]
+  },
+  "clutter": {
+    "version": 1,
+    "note": "Fictional background signals: neutral broadcast and infrastructure, and friendly nets. They go through the same link budget as enemy emitters.",
+    "emitters": [
+      {
+        "id": "C-FM1",
+        "label": "Broadcast 91.3",
+        "side": "neutral",
+        "signalType": "broadcast FM",
+        "freqMhz": 91.3,
+        "bandwidthHz": 200000,
+        "txPowerDbm": 60,
+        "antennaGainDbi": 3,
+        "antennaHeightM": 60,
+        "xM": 2100,
+        "yM": 1500,
+        "behavior": {
+          "kind": "continuous"
+        }
+      },
+      {
+        "id": "C-FM2",
+        "label": "Broadcast 97.9",
+        "side": "neutral",
+        "signalType": "broadcast FM",
+        "freqMhz": 97.9,
+        "bandwidthHz": 200000,
+        "txPowerDbm": 60,
+        "antennaGainDbi": 3,
+        "antennaHeightM": 60,
+        "xM": 2100,
+        "yM": 1500,
+        "behavior": {
+          "kind": "continuous"
+        }
+      },
+      {
+        "id": "C-FM3",
+        "label": "Broadcast 104.5",
+        "side": "neutral",
+        "signalType": "broadcast FM",
+        "freqMhz": 104.5,
+        "bandwidthHz": 200000,
+        "txPowerDbm": 57,
+        "antennaGainDbi": 3,
+        "antennaHeightM": 45,
+        "xM": 13800,
+        "yM": 13900,
+        "behavior": {
+          "kind": "continuous"
+        }
+      },
+      {
+        "id": "C-FR1",
+        "label": "Friendly net ALPHA",
+        "side": "friendly",
+        "signalType": "voice net, fixed frequency",
+        "freqMhz": 41.525,
+        "bandwidthHz": 25000,
+        "txPowerDbm": 37,
+        "antennaGainDbi": 0,
+        "antennaHeightM": 2,
+        "xM": 11000,
+        "yM": 12500,
+        "behavior": {
+          "kind": "intervals",
+          "onMinS": 3,
+          "onMaxS": 12,
+          "offMinS": 25,
+          "offMaxS": 90,
+          "startsOn": false
+        }
+      },
+      {
+        "id": "C-FR2",
+        "label": "Friendly net BRAVO",
+        "side": "friendly",
+        "signalType": "voice net, fixed frequency",
+        "freqMhz": 56.875,
+        "bandwidthHz": 25000,
+        "txPowerDbm": 40,
+        "antennaGainDbi": 0,
+        "antennaHeightM": 3,
+        "xM": 13500,
+        "yM": 10500,
+        "behavior": {
+          "kind": "intervals",
+          "onMinS": 2,
+          "onMaxS": 8,
+          "offMinS": 30,
+          "offMaxS": 150,
+          "startsOn": false
+        }
+      },
+      {
+        "id": "C-FR3",
+        "label": "Friendly net CHARLIE",
+        "side": "friendly",
+        "signalType": "voice net, fixed frequency",
+        "freqMhz": 72.25,
+        "bandwidthHz": 25000,
+        "txPowerDbm": 37,
+        "antennaGainDbi": 0,
+        "antennaHeightM": 2,
+        "xM": 8500,
+        "yM": 13800,
+        "behavior": {
+          "kind": "intervals",
+          "onMinS": 3,
+          "onMaxS": 10,
+          "offMinS": 40,
+          "offMaxS": 160,
+          "startsOn": false
+        }
+      },
+      {
+        "id": "C-UH1",
+        "label": "Fixed carrier 312.4",
+        "side": "neutral",
+        "signalType": "fixed carrier",
+        "freqMhz": 312.4,
+        "bandwidthHz": 25000,
+        "txPowerDbm": 40,
+        "antennaGainDbi": 2,
+        "antennaHeightM": 20,
+        "xM": 7400,
+        "yM": 8300,
+        "behavior": {
+          "kind": "continuous"
+        }
+      },
+      {
+        "id": "C-UH2",
+        "label": "Fixed carrier 446.1",
+        "side": "neutral",
+        "signalType": "fixed carrier",
+        "freqMhz": 446.1,
+        "bandwidthHz": 12500,
+        "txPowerDbm": 37,
+        "antennaGainDbi": 2,
+        "antennaHeightM": 15,
+        "xM": 9800,
+        "yM": 5400,
+        "behavior": {
+          "kind": "continuous"
+        }
+      },
+      {
+        "id": "C-UH3",
+        "label": "Telemetry 381.7",
+        "side": "neutral",
+        "signalType": "telemetry bursts",
+        "freqMhz": 381.7,
+        "bandwidthHz": 50000,
+        "txPowerDbm": 33,
+        "antennaGainDbi": 0,
+        "antennaHeightM": 10,
+        "xM": 6200,
+        "yM": 7600,
+        "behavior": {
+          "kind": "intervals",
+          "onMinS": 1,
+          "onMaxS": 3,
+          "offMinS": 10,
+          "offMaxS": 40,
+          "startsOn": false
+        }
+      },
+      {
+        "id": "C-CEL",
+        "label": "Cellular block 900",
+        "side": "neutral",
+        "signalType": "wideband cellular",
+        "freqMhz": 900,
+        "bandwidthHz": 10000000,
+        "txPowerDbm": 46,
+        "antennaGainDbi": 12,
+        "antennaHeightM": 30,
+        "xM": 7700,
+        "yM": 8600,
+        "behavior": {
+          "kind": "continuous"
+        }
+      }
+    ]
+  }
+}

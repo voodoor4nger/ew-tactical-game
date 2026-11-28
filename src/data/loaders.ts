@@ -30,6 +30,7 @@ import type {
   OmniAntennaSpec,
   Scenario,
   ScenarioEmitter,
+  ScenarioTerrain,
   SensorType,
   ThreatType,
   VegetationBand,
@@ -37,6 +38,7 @@ import type {
   VegetationTable,
   MissionSettings,
 } from './types';
+import { TERRAIN_ARCHETYPES, TERRAIN_BIOMES } from '../terrain/landforms';
 import {
   parseBriefing,
   parseChance,
@@ -150,6 +152,7 @@ const SCENARIO_KEYS = [
   'miscLossDb',
   'defaultThreatId',
   'emitters',
+  'terrain',
 ] as const satisfies readonly (keyof Scenario)[];
 
 const EMITTER_KEYS = [
@@ -671,9 +674,11 @@ function parseScenarioCore(value: unknown, threats: readonly ThreatType[]): Scen
     claimUnique(idUsedBy, emitter.id, SCENARIO_FILE, keyPath(path, 'id'), 'emitter ids');
     return emitter;
   });
+  const terrainValue = field(node, 'terrain');
+  const terrain = terrainValue === undefined ? {} : { terrain: parseScenarioTerrain(terrainValue) };
   if (field(node, 'defaultThreatId') === undefined) {
     // No default profile given: the UI starts with the first threat of the catalogue.
-    return { name, defaultSeed, maxSensors, miscLossDb, emitters };
+    return { ...terrain, name, defaultSeed, maxSensors, miscLossDb, emitters };
   }
   const defaultThreatId = readId(node, 'defaultThreatId');
   if (!threatsById.has(defaultThreatId)) {
@@ -684,7 +689,28 @@ function parseScenarioCore(value: unknown, threats: readonly ThreatType[]): Scen
         `(known ids: ${[...threatsById.keys()].join(', ')})`,
     );
   }
-  return { name, defaultSeed, maxSensors, miscLossDb, defaultThreatId, emitters };
+  return { ...terrain, name, defaultSeed, maxSensors, miscLossDb, defaultThreatId, emitters };
+}
+
+/** Validates a scenario's `terrain` block against the generator's landforms and biomes. */
+function parseScenarioTerrain(value: unknown): ScenarioTerrain {
+  const node = openObject(SCENARIO_FILE, 'terrain', value, ['archetype', 'biome'] as const);
+  const result: { archetype?: string; biome?: string } = {};
+  if (field(node, 'archetype') !== undefined) {
+    const archetype = readString(node, 'archetype');
+    if (!(TERRAIN_ARCHETYPES as readonly string[]).includes(archetype)) {
+      failField(node, 'archetype', `must be one of ${TERRAIN_ARCHETYPES.join(', ')}, got ${show(archetype)}`);
+    }
+    result.archetype = archetype;
+  }
+  if (field(node, 'biome') !== undefined) {
+    const biome = readString(node, 'biome');
+    if (!(TERRAIN_BIOMES as readonly string[]).includes(biome)) {
+      failField(node, 'biome', `must be one of ${TERRAIN_BIOMES.join(', ')}, got ${show(biome)}`);
+    }
+    result.biome = biome;
+  }
+  return result;
 }
 
 // ---------------------------------------------------------------------------

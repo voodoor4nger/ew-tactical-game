@@ -8,8 +8,11 @@ import { loadGameData } from './data/loaders';
 import { addLobFeature } from './df/lobView';
 import { ScenarioDraft } from './editor/draft';
 import { addSandbox, loadSessionScenario } from './editor/sandbox';
+import { parseScenarioBundle } from './editor/scenarioIO';
+import type { ScenarioBundle } from './editor/scenarioIO';
+import { missionIdFromQuery, scenarioTerrain } from './game/missions';
 import type { GameData, MissionSettings } from './data/types';
-import { loadClutter, loadKit, loadThreatCards } from './data/missionData';
+import { loadClutter, loadMissionFile, loadMissionIndex, loadKit, loadThreatCards } from './data/missionData';
 import { addMissionScreens } from './game/missionScreens';
 import { isFriendlySide } from './game/operation';
 import { OperationLayer } from './render/operationLayer';
@@ -26,7 +29,6 @@ import { createScene } from './render/scene';
 import { SimClient } from './sim/client';
 import { addSignalList } from './spectrum/signalList';
 import { addSpectrumFeature } from './spectrum/spectrumPanel';
-import { generateTerrain } from './terrain/generate';
 import { mapHeightM, mapWidthM } from './terrain/sample';
 import { createAppContext, installDebugHandle } from './ui/appContext';
 import { addDetectionController } from './ui/detectionController';
@@ -57,9 +59,16 @@ async function start(): Promise<void> {
   const statusBar = new StatusBar(requireElement('status-bar'));
   const inspectorElement = requireElement('inspector');
 
-  const [shipped, shippedClutter, kit] = await Promise.all([loadGameData(), loadClutter(), loadKit()]);
-  // A scenario loaded from a file in the sandbox replaces the shipped one for this browser session.
-  const loaded = loadSessionScenario(shipped);
+  const [shipped, shippedClutter, kit, missions] = await Promise.all([loadGameData(), loadClutter(), loadKit(), loadMissionIndex()]);
+  // A scenario loaded from a file in the sandbox replaces everything else for this browser session.
+  // Otherwise the address may ask for one of the other missions (?mission=coastal-raid).
+  let loaded: ScenarioBundle | null = loadSessionScenario(shipped);
+  const wantedMission = missions.find((entry) => entry.id === missionIdFromQuery(window.location.search)) ?? missions[0];
+  let currentMissionId: string | null = loaded === null ? missions[0].id : null;
+  if (loaded === null && wantedMission.file !== null) {
+    loaded = parseScenarioBundle(await loadMissionFile(wantedMission.file), shipped);
+    currentMissionId = wantedMission.id;
+  }
   const catalogue: GameData = loaded === null ? shipped : { ...shipped, scenario: loaded.scenario };
   const clutter = loaded === null ? shippedClutter : loaded.clutter;
   // The player's receivers come from the kit catalogue (kit.json takes over the role of sensors.json).
@@ -69,7 +78,7 @@ async function start(): Promise<void> {
   // Late-bound: the mission clock exists only once the mission runtime does.
   let missionTimeS = (): number => 0;
   const missionSettings = missionSettingsOf(catalogue);
-  const terrain = generateTerrain(data.scenario.defaultSeed);
+  const terrain = scenarioTerrain(data.scenario);
 
   const pixi = new Application();
   await pixi.init({
@@ -139,7 +148,7 @@ async function start(): Promise<void> {
   state.setAutoDetectEnabled(false);
   const mission = addMissionRuntime(context, clutter, kit, draft);
   missionTimeS = () => mission.engine.timeS;
-  const screens = addMissionScreens(context, mission, threatCards);
+  const screens = addMissionScreens(context, mission, threatCards, { missions, currentId: currentMissionId });
   addTimeControls(
     mainElement,
     mission,

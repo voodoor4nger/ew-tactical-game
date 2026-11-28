@@ -106,7 +106,8 @@ export function addTerrainSection(context: AppContext): void {
       { value: AUTO, label: 'From seed' },
       ...TERRAIN_ARCHETYPES.map((value) => ({ value, label: capitalise(ARCHETYPE_NAMES[value]) })),
     ],
-    value: AUTO,
+    // A mission laid out on a particular landform starts on it.
+    value: (context.data.scenario.terrain?.archetype as TerrainArchetype | undefined) ?? AUTO,
   });
   const biomeSelect = section.addSelect<TerrainBiome | typeof AUTO>({
     id: 'biome-select',
@@ -116,7 +117,7 @@ export function addTerrainSection(context: AppContext): void {
       { value: AUTO, label: 'From seed' },
       ...TERRAIN_BIOMES.map((value) => ({ value, label: capitalise(BIOME_NAMES[value]) })),
     ],
-    value: AUTO,
+    value: (context.data.scenario.terrain?.biome as TerrainBiome | undefined) ?? AUTO,
   });
   const button = section.addButton({
     id: 'regenerate-button',

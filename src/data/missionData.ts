@@ -6,6 +6,8 @@ import { validateClutter } from '../sim/clutter';
 import type { ClutterFile } from '../sim/clutter';
 import { validateKit } from '../game/kit';
 import type { KitCatalogue } from '../game/kit';
+import { validateMissionIndex } from '../game/missions';
+import type { MissionEntry } from '../game/missions';
 import { validateThreatCards } from '../game/threatCards';
 import type { ThreatCard } from '../game/threatCards';
 
@@ -18,6 +20,19 @@ async function fetchJson(fileName: string, baseUrl: string): Promise<unknown> {
   } catch {
     throw new Error(`${fileName}: is not valid JSON`);
   }
+}
+
+/** The list of missions (missions/index.json). */
+export async function loadMissionIndex(baseUrl: string = import.meta.env.BASE_URL): Promise<MissionEntry[]> {
+  return validateMissionIndex(await fetchJson('missions/index.json', baseUrl));
+}
+
+/** The text of a mission's scenario file, for `parseScenarioBundle`. */
+export async function loadMissionFile(file: string, baseUrl: string = import.meta.env.BASE_URL): Promise<string> {
+  const base = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+  const response = await fetch(`${base}data/${file}`);
+  if (!response.ok) throw new Error(`${file}: could not fetch (HTTP ${response.status} ${response.statusText})`);
+  return response.text();
 }
 
 export async function loadClutter(baseUrl: string = import.meta.env.BASE_URL): Promise<ClutterFile> {

@@ -1,0 +1,515 @@
+{
+  "format": "ew-tactical-scenario",
+  "version": 1,
+  "scenario": {
+    "version": 2,
+    "terrain": {
+      "archetype": "coast",
+      "biome": "temperate"
+    },
+    "mission": {
+      "budgetPoints": 120,
+      "maxTeams": 4,
+      "missionLengthS": 1200,
+      "setupTimeS": 180,
+      "externalNoise": "rural",
+      "seed": null,
+      "briefing": "1st Brigade attacks north out of the hills to take the port before the enemy can reinforce it by sea. Your EW teams go in ahead of the brigade's eyes: find the company nets screening the approach, the datalinks of the three command posts and the drone watching the coast road, and report each fix before the lead battalion reaches it. The command post on the hill south-west of the port runs the defence: cut its datalink while the brigade closes on the town. The enemy's direction finders sit on the headlands and they do not waste a tight fix here: a team they hit is gone.",
+      "relocationChance": 0.5,
+      "scoring": {
+        "tightEllipseKm2": 2,
+        "minAccuracyFactor": 0.2,
+        "lateFactor": 0.4,
+        "misidentificationPenalty": 10,
+        "lostTeamPenalty": 25,
+        "forcedRelocationPenalty": 5
+      },
+      "enemyDf": {
+        "penalty": "lost",
+        "sites": [
+          {
+            "id": "DF1",
+            "xM": 7650,
+            "yM": 4950,
+            "reportsVia": "E3"
+          },
+          {
+            "id": "DF2",
+            "xM": 9450,
+            "yM": 1350,
+            "reportsVia": "E4"
+          },
+          {
+            "id": "DF3",
+            "xM": 450,
+            "yM": 2850,
+            "reportsVia": "E5"
+          }
+        ]
+      },
+      "objectives": [
+        {
+          "emitterId": "E1",
+          "task": "locate"
+        },
+        {
+          "emitterId": "E2",
+          "task": "locate"
+        },
+        {
+          "emitterId": "E3",
+          "task": "locate"
+        },
+        {
+          "emitterId": "E4",
+          "task": "locate"
+        },
+        {
+          "emitterId": "E5",
+          "task": "locate"
+        },
+        {
+          "emitterId": "E6",
+          "task": "locate"
+        },
+        {
+          "emitterId": "E3",
+          "task": "disrupt",
+          "points": 40,
+          "durationS": 240,
+          "linkSnrDb": 40,
+          "description": "the MAGPIE-3 datalink of the command post on the hill south-west of the port"
+        }
+      ],
+      "paths": [
+        {
+          "emitterId": "E6",
+          "speedMps": 22,
+          "loop": true,
+          "waypoints": [
+            {
+              "xM": 5000,
+              "yM": 5600
+            },
+            {
+              "xM": 10000,
+              "yM": 5400
+            },
+            {
+              "xM": 10200,
+              "yM": 3400
+            },
+            {
+              "xM": 5600,
+              "yM": 3400
+            }
+          ]
+        }
+      ],
+      "operation": {
+        "name": "Operation COPPER TIDE",
+        "unitName": "1st Brigade",
+        "echelon": "BDE",
+        "summary": "Brigade attack from the hills to the sea: cross the line of departure at H+5 min, PL COPPER, then PL STEEL, and seize OBJ ANCHOR, the port, by H+20.",
+        "friendlyReference": {
+          "xM": 7000,
+          "yM": 14000
+        },
+        "supportDistanceM": 1500,
+        "flot": [
+          {
+            "timeS": 0,
+            "line": [
+              {
+                "xM": 0,
+                "yM": 7200
+              },
+              {
+                "xM": 4000,
+                "yM": 6800
+              },
+              {
+                "xM": 8000,
+                "yM": 6400
+              },
+              {
+                "xM": 12000,
+                "yM": 6800
+              },
+              {
+                "xM": 15360,
+                "yM": 7200
+              }
+            ]
+          },
+          {
+            "timeS": 300,
+            "line": [
+              {
+                "xM": 0,
+                "yM": 7200
+              },
+              {
+                "xM": 4000,
+                "yM": 6800
+              },
+              {
+                "xM": 8000,
+                "yM": 6400
+              },
+              {
+                "xM": 12000,
+                "yM": 6800
+              },
+              {
+                "xM": 15360,
+                "yM": 7200
+              }
+            ]
+          },
+          {
+            "timeS": 1200,
+            "line": [
+              {
+                "xM": 0,
+                "yM": 5600
+              },
+              {
+                "xM": 4000,
+                "yM": 4200
+              },
+              {
+                "xM": 8000,
+                "yM": 3000
+              },
+              {
+                "xM": 12000,
+                "yM": 4600
+              },
+              {
+                "xM": 15360,
+                "yM": 5400
+              }
+            ]
+          }
+        ],
+        "axis": [
+          {
+            "xM": 7500,
+            "yM": 10500
+          },
+          {
+            "xM": 7600,
+            "yM": 7200
+          },
+          {
+            "xM": 7600,
+            "yM": 5000
+          },
+          {
+            "xM": 7650,
+            "yM": 2800
+          }
+        ],
+        "objective": {
+          "name": "OBJ ANCHOR",
+          "xM": 7700,
+          "yM": 2000
+        },
+        "phaseLines": [
+          {
+            "name": "PL COPPER",
+            "line": [
+              {
+                "xM": 0,
+                "yM": 6400
+              },
+              {
+                "xM": 4000,
+                "yM": 5600
+              },
+              {
+                "xM": 8000,
+                "yM": 5000
+              },
+              {
+                "xM": 12000,
+                "yM": 5800
+              },
+              {
+                "xM": 15360,
+                "yM": 6400
+              }
+            ]
+          },
+          {
+            "name": "PL STEEL",
+            "line": [
+              {
+                "xM": 0,
+                "yM": 5900
+              },
+              {
+                "xM": 4000,
+                "yM": 4800
+              },
+              {
+                "xM": 8000,
+                "yM": 3900
+              },
+              {
+                "xM": 12000,
+                "yM": 5200
+              },
+              {
+                "xM": 15360,
+                "yM": 5900
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "name": "Coastal Raid",
+    "defaultSeed": 3,
+    "maxSensors": 4,
+    "miscLossDb": 0,
+    "defaultThreatId": "MAGPIE-3",
+    "emitters": [
+      {
+        "id": "E1",
+        "threatId": "KESTREL-7",
+        "label": "KESTREL-7 / E1",
+        "xM": 5200,
+        "yM": 5000,
+        "snap": "denseForest"
+      },
+      {
+        "id": "E2",
+        "threatId": "KESTREL-7",
+        "label": "KESTREL-7 / E2",
+        "xM": 10300,
+        "yM": 5300,
+        "snap": "denseForest"
+      },
+      {
+        "id": "E3",
+        "threatId": "MAGPIE-3",
+        "label": "MAGPIE-3 / E3",
+        "xM": 5850,
+        "yM": 4050,
+        "snap": "land"
+      },
+      {
+        "id": "E4",
+        "threatId": "MAGPIE-3",
+        "label": "MAGPIE-3 / E4",
+        "xM": 12900,
+        "yM": 6000,
+        "snap": "land"
+      },
+      {
+        "id": "E5",
+        "threatId": "MAGPIE-3",
+        "label": "MAGPIE-3 / E5",
+        "xM": 700,
+        "yM": 4000,
+        "snap": "land"
+      },
+      {
+        "id": "E6",
+        "threatId": "HERON-12",
+        "label": "HERON-12 / E6",
+        "xM": 5000,
+        "yM": 5600,
+        "snap": "none"
+      }
+    ]
+  },
+  "clutter": {
+    "version": 1,
+    "note": "Fictional background signals: neutral broadcast and infrastructure, and friendly nets. They go through the same link budget as enemy emitters.",
+    "emitters": [
+      {
+        "id": "C-FM1",
+        "label": "Broadcast 91.3",
+        "side": "neutral",
+        "signalType": "broadcast FM",
+        "freqMhz": 91.3,
+        "bandwidthHz": 200000,
+        "txPowerDbm": 60,
+        "antennaGainDbi": 3,
+        "antennaHeightM": 60,
+        "xM": 2100,
+        "yM": 1500,
+        "behavior": {
+          "kind": "continuous"
+        }
+      },
+      {
+        "id": "C-FM2",
+        "label": "Broadcast 97.9",
+        "side": "neutral",
+        "signalType": "broadcast FM",
+        "freqMhz": 97.9,
+        "bandwidthHz": 200000,
+        "txPowerDbm": 60,
+        "antennaGainDbi": 3,
+        "antennaHeightM": 60,
+        "xM": 2100,
+        "yM": 1500,
+        "behavior": {
+          "kind": "continuous"
+        }
+      },
+      {
+        "id": "C-FM3",
+        "label": "Broadcast 104.5",
+        "side": "neutral",
+        "signalType": "broadcast FM",
+        "freqMhz": 104.5,
+        "bandwidthHz": 200000,
+        "txPowerDbm": 57,
+        "antennaGainDbi": 3,
+        "antennaHeightM": 45,
+        "xM": 13800,
+        "yM": 13900,
+        "behavior": {
+          "kind": "continuous"
+        }
+      },
+      {
+        "id": "C-FR1",
+        "label": "Friendly net ALPHA",
+        "side": "friendly",
+        "signalType": "voice net, fixed frequency",
+        "freqMhz": 41.525,
+        "bandwidthHz": 25000,
+        "txPowerDbm": 37,
+        "antennaGainDbi": 0,
+        "antennaHeightM": 2,
+        "xM": 10500,
+        "yM": 12800,
+        "behavior": {
+          "kind": "intervals",
+          "onMinS": 3,
+          "onMaxS": 12,
+          "offMinS": 25,
+          "offMaxS": 90,
+          "startsOn": false
+        }
+      },
+      {
+        "id": "C-FR2",
+        "label": "Friendly net BRAVO",
+        "side": "friendly",
+        "signalType": "voice net, fixed frequency",
+        "freqMhz": 56.875,
+        "bandwidthHz": 25000,
+        "txPowerDbm": 40,
+        "antennaGainDbi": 0,
+        "antennaHeightM": 3,
+        "xM": 4200,
+        "yM": 12200,
+        "behavior": {
+          "kind": "intervals",
+          "onMinS": 2,
+          "onMaxS": 8,
+          "offMinS": 30,
+          "offMaxS": 150,
+          "startsOn": false
+        }
+      },
+      {
+        "id": "C-FR3",
+        "label": "Friendly net CHARLIE",
+        "side": "friendly",
+        "signalType": "voice net, fixed frequency",
+        "freqMhz": 72.25,
+        "bandwidthHz": 25000,
+        "txPowerDbm": 37,
+        "antennaGainDbi": 0,
+        "antennaHeightM": 2,
+        "xM": 8000,
+        "yM": 13900,
+        "behavior": {
+          "kind": "intervals",
+          "onMinS": 3,
+          "onMaxS": 10,
+          "offMinS": 40,
+          "offMaxS": 160,
+          "startsOn": false
+        }
+      },
+      {
+        "id": "C-UH1",
+        "label": "Fixed carrier 312.4",
+        "side": "neutral",
+        "signalType": "fixed carrier",
+        "freqMhz": 312.4,
+        "bandwidthHz": 25000,
+        "txPowerDbm": 40,
+        "antennaGainDbi": 2,
+        "antennaHeightM": 20,
+        "xM": 7400,
+        "yM": 8300,
+        "behavior": {
+          "kind": "continuous"
+        }
+      },
+      {
+        "id": "C-UH2",
+        "label": "Fixed carrier 446.1",
+        "side": "neutral",
+        "signalType": "fixed carrier",
+        "freqMhz": 446.1,
+        "bandwidthHz": 12500,
+        "txPowerDbm": 37,
+        "antennaGainDbi": 2,
+        "antennaHeightM": 15,
+        "xM": 9800,
+        "yM": 5400,
+        "behavior": {
+          "kind": "continuous"
+        }
+      },
+      {
+        "id": "C-UH3",
+        "label": "Telemetry 381.7",
+        "side": "neutral",
+        "signalType": "telemetry bursts",
+        "freqMhz": 381.7,
+        "bandwidthHz": 50000,
+        "txPowerDbm": 33,
+        "antennaGainDbi": 0,
+        "antennaHeightM": 10,
+        "xM": 6200,
+        "yM": 7600,
+        "behavior": {
+          "kind": "intervals",
+          "onMinS": 1,
+          "onMaxS": 3,
+          "offMinS": 10,
+          "offMaxS": 40,
+          "startsOn": false
+        }
+      },
+      {
+        "id": "C-CEL",
+        "label": "Cellular block 900",
+        "side": "neutral",
+        "signalType": "wideband cellular",
+        "freqMhz": 900,
+        "bandwidthHz": 10000000,
+        "txPowerDbm": 46,
+        "antennaGainDbi": 12,
+        "antennaHeightM": 30,
+        "xM": 7700,
+        "yM": 8600,
+        "behavior": {
+          "kind": "continuous"
+        }
+      }
+    ]
+  }
+}

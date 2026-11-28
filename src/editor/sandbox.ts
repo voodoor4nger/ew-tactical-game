@@ -34,6 +34,15 @@ export function loadSessionScenario(catalogue: Pick<GameData, 'threats' | 'senso
   }
 }
 
+/** Forgets the scenario loaded from a file, so the next start plays what the address asks for. */
+export function clearSessionScenario(): void {
+  try {
+    window.sessionStorage.removeItem(SESSION_KEY);
+  } catch {
+    // storage unavailable: there was nothing stored
+  }
+}
+
 const VOICE: TransmitBehaviorSettings = { kind: 'intervals', onMinS: 2, onMaxS: 10, offMinS: 20, offMaxS: 120, startsOn: false };
 const SNAP_RULES: readonly EmitterSnapRule[] = ['none', 'land', 'denseForest', 'masked'];
 

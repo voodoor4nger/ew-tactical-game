@@ -9,6 +9,8 @@ import { formatHoldTime, objectiveLines, objectiveVerb } from './objectives';
 import type { JamScore, MissionScore, TargetScore } from './scoring';
 import { threatPriority } from './threatCards';
 import type { ThreatCard } from './threatCards';
+import { clearSessionScenario } from '../editor/sandbox';
+import type { MissionEntry } from './missions';
 import { formatMissionClock } from './timeControls';
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
@@ -80,7 +82,19 @@ export const DEBRIEF_COLUMNS: readonly string[] = [
   'Target', 'Priority', 'Result', 'Miss', '95 % ellipse', 'Truth inside', 'First bearing', 'Deadline', 'Timing', 'Points',
 ];
 
+/** The missions on offer and the one being played (null: a scenario loaded from a file). */
+export interface MissionChoice {
+  readonly missions: readonly MissionEntry[];
+  readonly currentId: string | null;
+}
+
+/** Address of a mission: the page itself for the default, `?mission=<id>` for the others. */
+export function missionAddress(entry: MissionEntry, pathname: string): string {
+  return entry.file === null ? pathname : `${pathname}?mission=${encodeURIComponent(entry.id)}`;
+}
+
 export interface MissionScreens {
+  showMissions(): void;
   showBrief(): void;
   showThreatCards(): void;
   showDebrief(): void;
@@ -88,7 +102,12 @@ export interface MissionScreens {
   readonly isOpen: boolean;
 }
 
-export function addMissionScreens(context: AppContext, runtime: MissionRuntime, cards: readonly ThreatCard[]): MissionScreens {
+export function addMissionScreens(
+  context: AppContext,
+  runtime: MissionRuntime,
+  cards: readonly ThreatCard[],
+  choice: MissionChoice = { missions: [], currentId: null },
+): MissionScreens {
   const overlay = make('div', 'modal-overlay');
   overlay.id = 'mission-modal';
   overlay.hidden = true;
@@ -147,6 +166,31 @@ export function addMissionScreens(context: AppContext, runtime: MissionRuntime, 
     footer.append(button('Close', close, true));
   };
 
+  const showMissions = (): void => {
+    open('Missions');
+    body.append(make('p', 'modal-text', 'Each mission is played on its own map. Choosing one starts it from the brief; the mission in progress is abandoned.'));
+    const list = make('div', 'mission-list');
+    list.id = 'mission-list';
+    for (const entry of choice.missions) {
+      const current = entry.id === choice.currentId;
+      const card = make('article', current ? 'mission-card is-current' : 'mission-card');
+      card.dataset.missionId = entry.id;
+      const head = make('header', 'mission-card-head');
+      head.append(make('h3', 'mission-card-name', entry.name), make('span', 'mission-card-landform', entry.landform));
+      const play = button(current ? 'Restart' : 'Play', () => {
+        // A scenario loaded from a file would otherwise take precedence over the address.
+        clearSessionScenario();
+        window.location.assign(missionAddress(entry, window.location.pathname));
+      }, !current);
+      play.classList.add('mission-card-play');
+      card.append(head, make('p', 'modal-text', entry.summary), play);
+      list.append(card);
+    }
+    body.append(list);
+    if (choice.currentId === null) body.append(make('p', 'modal-text', 'You are playing a scenario loaded from a file.'));
+    footer.append(button('Close', close));
+  };
+
   const showBrief = (): void => {
     const { settings } = runtime;
     const operation = settings.operation;
@@ -186,13 +230,23 @@ export function addMissionScreens(context: AppContext, runtime: MissionRuntime, 
       section.append(make('h3', 'modal-subtitle', `Supported manoeuvre: ${operation.unitName} (${operation.echelon === 'BN' ? 'battalion' : 'brigade'})`));
       section.append(make('p', 'modal-text', operation.summary));
       const list = make('ul', 'modal-list');
+      const frontMoves = operation.flot.some((frame) => frame.line.some((point, i) => point.xM !== operation.flot[0].line[i].xM || point.yM !== operation.flot[0].line[i].yM));
       const moveStart = operation.flot.find((frame, index) => index + 1 < operation.flot.length && frame.line.some((point, i) => point.yM !== operation.flot[index + 1].line[i].yM || point.xM !== operation.flot[index + 1].line[i].xM));
       list.append(
         make('li', '', `The blue line on the map is the FLOT. Teams can only be placed, and later moved, on the friendly side of it.`),
-        make('li', '', `The advance starts at ${hourText(moveStart?.timeS ?? 0)} and reaches ${operation.objective.name} at ${hourText(operation.flot[operation.flot.length - 1].timeS)}.`),
-        make('li', '', `A fix supports the attack when you report it before the FLOT comes within ${(operation.supportDistanceM / 1000).toFixed(1)} km of that emitter. Later fixes score less.`),
-        make('li', '', 'Positions the battalion overruns go off the air.'),
       );
+      if (frontMoves) {
+        list.append(
+          make('li', '', `The advance starts at ${hourText(moveStart?.timeS ?? 0)} and reaches ${operation.objective.name} at ${hourText(operation.flot[operation.flot.length - 1].timeS)}.`),
+          make('li', '', `A fix supports the attack when you report it before the FLOT comes within ${(operation.supportDistanceM / 1000).toFixed(1)} km of that emitter. Later fixes score less.`),
+          make('li', '', `Positions the ${operation.echelon === 'BN' ? 'battalion' : 'brigade'} overruns go off the air.`),
+        );
+      } else {
+        list.append(
+          make('li', '', `The front does not move in this mission: ${operation.unitName} holds ${operation.objective.name}.`),
+          make('li', '', 'No target has a deadline. A fix counts whenever you report it before the mission ends.'),
+        );
+      }
       section.append(list);
       body.append(section);
     }
@@ -289,6 +343,7 @@ export function addMissionScreens(context: AppContext, runtime: MissionRuntime, 
   };
 
   return {
+    showMissions,
     showBrief,
     showThreatCards,
     showDebrief,

@@ -16,7 +16,7 @@ export function addTimeControls(
   runtime: MissionRuntime,
   canStart: () => boolean,
   onPlanChanged: (listener: () => void) => void,
-  screens: { showBrief(): void; showThreatCards(): void; showDebrief(): void },
+  screens: { showMissions(): void; showBrief(): void; showThreatCards(): void; showDebrief(): void },
 ): HTMLElement {
   const bar = document.createElement('header');
   bar.id = 'top-bar';
@@ -90,13 +90,19 @@ export function addTimeControls(
   cardsButton.className = 'btn top-bar-link';
   cardsButton.textContent = 'Threat cards';
   cardsButton.addEventListener('click', () => screens.showThreatCards());
+  const missionsButton = document.createElement('button');
+  missionsButton.type = 'button';
+  missionsButton.id = 'missions-button';
+  missionsButton.className = 'btn top-bar-link';
+  missionsButton.textContent = 'Missions';
+  missionsButton.addEventListener('click', () => screens.showMissions());
   const replan = document.createElement('button');
   replan.type = 'button';
   replan.id = 'replan-button';
   replan.className = 'btn top-bar-link';
   replan.textContent = 'Back to planning';
   replan.addEventListener('click', () => runtime.backToPlan());
-  bar.append(phase, title, clock, length, action, replan, briefButton, cardsButton, buttons);
+  bar.append(phase, title, clock, length, action, replan, briefButton, cardsButton, missionsButton, buttons);
   mainElement.prepend(bar);
   runtime.engine.onTick(refresh);
   runtime.onRebuilt(refresh);

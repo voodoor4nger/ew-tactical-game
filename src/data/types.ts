@@ -479,6 +479,28 @@ export interface ExposureSettings {
   readonly penalty: 'relocate' | 'lost';
   /** Meter value after a forced relocation. */
   readonly afterRelocation: number;
+  /** Extra rise per minute while a team is jamming (a jammer is the loudest thing on the air). Absent: 0.2. */
+  readonly jamRatePerMin?: number;
+}
+
+/** What the brief asks for on one enemy emitter. */
+export type ObjectiveTask = 'locate' | 'degrade' | 'disrupt';
+
+/** One line of the mission's task list. */
+export interface MissionObjective {
+  /** `ScenarioEmitter.id` of the target. */
+  readonly emitterId: string;
+  readonly task: ObjectiveTask;
+  /** Points of a jamming objective. Absent: the threat card priority. Ignored for 'locate'. */
+  readonly points?: number;
+  /** Jamming objectives: total time the effect must be held (s). Absent: 120. */
+  readonly durationS?: number;
+  /** Jamming objectives: SNR of the target's link without jamming (dB). Absent: 40. */
+  readonly linkSnrDb?: number;
+  /** Jamming objectives: SNR the target's link needs (dB). Absent: 10. */
+  readonly requiredSnrDb?: number;
+  /** How the brief describes the target, e.g. "the MAGPIE-3 datalink nearest OBJ FALCON". */
+  readonly description?: string;
 }
 
 /** Scoring rules of a mission. */
@@ -531,6 +553,11 @@ export interface MissionSettings {
   readonly relocationChance?: number;
   /** Scripted emitter movement. */
   readonly paths?: readonly EmitterPathSettings[];
+  /**
+   * The task list: which emitters to locate and which to degrade or disrupt by jamming.
+   * Absent: every enemy emitter is to be located and nothing is to be jammed.
+   */
+  readonly objectives?: readonly MissionObjective[];
 }
 
 export interface Scenario {

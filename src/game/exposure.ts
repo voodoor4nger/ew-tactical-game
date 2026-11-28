@@ -14,7 +14,13 @@ export const DEFAULT_EXPOSURE_SETTINGS: ExposureSettings = {
   threshold: 1,
   penalty: 'relocate',
   afterRelocation: 0.3,
+  jamRatePerMin: 0.2,
 };
+
+/** Extra rise of the meter per second while a team is jamming. */
+export function jamExposureRatePerS(settings: ExposureSettings): number {
+  return (settings.jamRatePerMin ?? DEFAULT_EXPOSURE_SETTINGS.jamRatePerMin ?? 0) / 60;
+}
 
 /** Rise of the meter per second for a receiving team that has line of sight to `losShare` (0..1) of the enemy positions. */
 export function exposureRatePerS(losShare: number, settings: ExposureSettings): number {

@@ -37,7 +37,16 @@ import type {
   VegetationTable,
   MissionSettings,
 } from './types';
-import { parseBriefing, parseChance, parseEmitterOverrides, parseExposure, parseOperation, parsePaths, parseScoring } from './missionSchema';
+import {
+  parseBriefing,
+  parseChance,
+  parseEmitterOverrides,
+  parseExposure,
+  parseObjectives,
+  parseOperation,
+  parsePaths,
+  parseScoring,
+} from './missionSchema';
 
 /** The parsed but unchecked contents of the four catalogue files. */
 export interface RawGameData {
@@ -129,7 +138,7 @@ const VEGETATION_BAND_KEYS = [
   'aMaxDb',
 ] as const satisfies readonly (keyof VegetationBand)[];
 
-const MISSION_KEYS = ['budgetPoints', 'maxTeams', 'missionLengthS', 'setupTimeS', 'externalNoise', 'seed', 'operation', 'briefing', 'exposure', 'scoring', 'relocationChance', 'paths'] as const;
+const MISSION_KEYS = ['budgetPoints', 'maxTeams', 'missionLengthS', 'setupTimeS', 'externalNoise', 'seed', 'operation', 'briefing', 'exposure', 'scoring', 'relocationChance', 'paths', 'objectives'] as const;
 
 const SCENARIO_KEYS = [
   'version',
@@ -623,6 +632,7 @@ function parseMission(value: unknown, emitterIds: ReadonlySet<string>): MissionS
       ? {}
       : { relocationChance: parseChance(field(node, 'relocationChance'), 'mission.relocationChance') }),
     ...(field(node, 'paths') === undefined ? {} : { paths: parsePaths(field(node, 'paths'), emitterIds) }),
+    ...(field(node, 'objectives') === undefined ? {} : { objectives: parseObjectives(field(node, 'objectives'), emitterIds) }),
     budgetPoints: readInteger(node, 'budgetPoints', 1),
     maxTeams: readInteger(node, 'maxTeams', 1),
     missionLengthS: readPositive(node, 'missionLengthS'),

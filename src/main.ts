@@ -15,6 +15,7 @@ import { isFriendlySide } from './game/operation';
 import { OperationLayer } from './render/operationLayer';
 import { kitSensorType } from './game/kit';
 import { DEFAULT_MISSION_SETTINGS } from './game/missionRuntime';
+import { addObjectivesPanel } from './game/objectivesPanel';
 import { addPlanPanel } from './game/planPanel';
 import { addTeamPanel } from './game/teamPanel';
 import { addMissionRuntime } from './game/missionRuntime';
@@ -180,6 +181,7 @@ async function start(): Promise<void> {
   addThreatFeature(context);
   addSignalList(context, mission);
   addTeamPanel(context, mission);
+  addObjectivesPanel(context, mission, threatCards);
   addLobFeature(context, mission);
   addOverlayFeature(context);
   addMapSection(context);

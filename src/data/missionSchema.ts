@@ -6,6 +6,7 @@ import type {
   EmitterOverrides,
   EmitterPathSettings,
   ExposureSettings,
+  MissionObjective,
   FlotKeyframe,
   MapPoint,
   OperationSettings,
@@ -107,7 +108,7 @@ function knownKeys(raw: Record<string, unknown>, keys: readonly string[], path: 
 /** Validates the `mission.exposure` block. */
 export function parseExposure(value: unknown, path = 'mission.exposure'): ExposureSettings {
   const raw = record(value, path);
-  knownKeys(raw, ['baseRatePerMin', 'losFactor', 'transmitJump', 'threshold', 'penalty', 'afterRelocation'], path);
+  knownKeys(raw, ['baseRatePerMin', 'losFactor', 'transmitJump', 'threshold', 'penalty', 'afterRelocation', 'jamRatePerMin'], path);
   if (raw.penalty !== 'relocate' && raw.penalty !== 'lost') fail(`${path}.penalty`, "must be 'relocate' or 'lost'");
   const threshold = finite(raw.threshold, `${path}.threshold`);
   if (!(threshold > 0)) fail(`${path}.threshold`, 'must be greater than 0');
@@ -118,6 +119,7 @@ export function parseExposure(value: unknown, path = 'mission.exposure'): Exposu
     threshold,
     penalty: raw.penalty,
     afterRelocation: nonNegative(raw.afterRelocation, `${path}.afterRelocation`),
+    ...(raw.jamRatePerMin === undefined ? {} : { jamRatePerMin: nonNegative(raw.jamRatePerMin, `${path}.jamRatePerMin`) }),
   };
 }
 
@@ -150,6 +152,44 @@ export function parsePaths(value: unknown, emitterIds: ReadonlySet<string>, path
     if (!(speedMps > 0)) fail(`${itemPath}.speedMps`, 'must be greater than 0');
     if (typeof raw.loop !== 'boolean') fail(`${itemPath}.loop`, 'must be true or false');
     return { emitterId, speedMps, loop: raw.loop, waypoints: line(raw.waypoints, `${itemPath}.waypoints`, 2) };
+  });
+}
+
+/** Validates the `mission.objectives` list; every objective must name a scenario emitter. */
+export function parseObjectives(value: unknown, emitterIds: ReadonlySet<string>, path = 'mission.objectives'): MissionObjective[] {
+  if (!Array.isArray(value)) fail(path, 'must be an array');
+  const seen = new Set<string>();
+  return value.map((entry, index): MissionObjective => {
+    const itemPath = `${path}[${index}]`;
+    const raw = record(entry, itemPath);
+    knownKeys(raw, ['emitterId', 'task', 'points', 'durationS', 'linkSnrDb', 'requiredSnrDb', 'description'], itemPath);
+    const emitterId = text(raw.emitterId, `${itemPath}.emitterId`);
+    if (!emitterIds.has(emitterId)) fail(`${itemPath}.emitterId`, `"${emitterId}" is not a scenario emitter`);
+    if (raw.task !== 'locate' && raw.task !== 'degrade' && raw.task !== 'disrupt') {
+      fail(`${itemPath}.task`, "must be 'locate', 'degrade' or 'disrupt'");
+    }
+    // One locate and one jamming objective per emitter at most.
+    const key = `${emitterId}/${raw.task === 'locate' ? 'locate' : 'jam'}`;
+    if (seen.has(key)) {
+      fail(itemPath, `is a second ${raw.task === 'locate' ? 'locate' : 'jamming'} objective for "${emitterId}"`);
+    }
+    seen.add(key);
+    const result: { -readonly [K in keyof MissionObjective]: MissionObjective[K] } = { emitterId, task: raw.task };
+    if (raw.task === 'locate') {
+      for (const key of ['points', 'durationS', 'linkSnrDb', 'requiredSnrDb'] as const) {
+        if (raw[key] !== undefined) fail(`${itemPath}.${key}`, "applies to 'degrade' and 'disrupt' objectives only");
+      }
+    }
+    if (raw.points !== undefined) result.points = nonNegative(raw.points, `${itemPath}.points`);
+    if (raw.durationS !== undefined) {
+      const durationS = finite(raw.durationS, `${itemPath}.durationS`);
+      if (!(durationS > 0)) fail(`${itemPath}.durationS`, `must be greater than 0, got ${durationS}`);
+      result.durationS = durationS;
+    }
+    if (raw.requiredSnrDb !== undefined) result.requiredSnrDb = finite(raw.requiredSnrDb, `${itemPath}.requiredSnrDb`);
+    if (raw.linkSnrDb !== undefined) result.linkSnrDb = finite(raw.linkSnrDb, `${itemPath}.linkSnrDb`);
+    if (raw.description !== undefined) result.description = text(raw.description, `${itemPath}.description`);
+    return result;
   });
 }
 

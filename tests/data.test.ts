@@ -337,7 +337,7 @@ describe('catalogue files in public/data', () => {
     it('has the scenario settings of the brief', () => {
       expect(scenario.name.trim()).not.toBe('');
       expect(scenario.defaultSeed).toBe(1337);
-      expect(scenario.maxSensors).toBe(4);
+      expect(scenario.maxSensors).toBe(5);
       expect(scenario.miscLossDb).toBe(0);
     });
 
@@ -445,7 +445,7 @@ describe('validateGameData', () => {
     expect(() => {
       (result.scenario as { maxSensors: number }).maxSensors = 99;
     }).toThrow(TypeError);
-    expect(result.scenario.maxSensors).toBe(4);
+    expect(result.scenario.maxSensors).toBe(5);
   });
 
   it('is deterministic', () => {

@@ -26,6 +26,24 @@ export interface KitReceiver {
   readonly antennaHeightM: number;
   readonly antenna: AntennaSpec;
   readonly df: KitDf;
+  /** Present on a jammer: the kit can radiate noise through its antenna. */
+  readonly jammer?: KitJammer;
+}
+
+/** The transmitter of a noise jammer. Its power is spread evenly over the chosen bandwidth. */
+export interface KitJammer {
+  readonly txPowerDbm: number;
+  /** Narrow mode: all the power on one signal (MHz). */
+  readonly spotBandwidthMhz: number;
+  /** Wide mode: covers a band, for hoppers, at a much lower power density (MHz). */
+  readonly barrageBandwidthMhz: number;
+}
+
+export type JamMode = 'spot' | 'barrage';
+
+/** Jamming bandwidth of a mode (MHz). */
+export function jamBandwidthMhz(jammer: KitJammer, mode: JamMode): number {
+  return mode === 'spot' ? jammer.spotBandwidthMhz : jammer.barrageBandwidthMhz;
 }
 
 export interface KitMast {
@@ -92,6 +110,14 @@ function parseDf(value: unknown, path: string): KitDf {
   };
 }
 
+function parseJammer(value: unknown, path: string): KitJammer {
+  const raw = record(value, path);
+  const spotBandwidthMhz = positive(raw.spotBandwidthMhz, `${path}.spotBandwidthMhz`);
+  const barrageBandwidthMhz = positive(raw.barrageBandwidthMhz, `${path}.barrageBandwidthMhz`);
+  if (!(barrageBandwidthMhz > spotBandwidthMhz)) fail(`${path}.barrageBandwidthMhz`, 'must be greater than spotBandwidthMhz');
+  return { txPowerDbm: finite(raw.txPowerDbm, `${path}.txPowerDbm`), spotBandwidthMhz, barrageBandwidthMhz };
+}
+
 /** Validates the parsed content of kit.json. Throws an Error naming the field on any problem. */
 export function validateKit(raw: unknown): KitCatalogue {
   const file = record(raw, '(root)');
@@ -128,6 +154,7 @@ export function validateKit(raw: unknown): KitCatalogue {
       antennaHeightM: positive(item.antennaHeightM, `${path}.antennaHeightM`),
       antenna: parseAntenna(item.antenna, `${path}.antenna`),
       df: parseDf(item.df, `${path}.df`),
+      ...(item.jammer === undefined ? {} : { jammer: parseJammer(item.jammer, `${path}.jammer`) }),
     };
   });
   const mastRaw = record(file.mast, 'mast');

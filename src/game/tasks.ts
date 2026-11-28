@@ -12,6 +12,8 @@ export type TeamTask =
   | { readonly kind: 'scan'; readonly minMhz: number; readonly maxMhz: number }
   /** Park on a track's frequency and take a bearing whenever it is on the air (DF kit only). */
   | { readonly kind: 'watch'; readonly trackId: string }
+  /** Radiate noise on a track's frequency (jammer kit only). */
+  | { readonly kind: 'jam'; readonly trackId: string; readonly mode: 'spot' | 'barrage' }
   /** Relocate to a new hide site, then set up. */
   | { readonly kind: 'move'; readonly toXM: number; readonly toYM: number };
 

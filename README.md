@@ -59,6 +59,8 @@ chosen threat profile would give that team.
 | `SWEEP-W` | wideband search receiver | 40 MHz, sweeps 2000 MHz/s | none | 20 |
 | `SENTRY-D` | directional receiver, 10 dBi | 10 MHz, sweeps 200 MHz/s | manual: turn the antenna to the peak | 15 |
 | `VECTOR-DF` | interferometer direction finder | 5 MHz, sweeps 100 MHz/s | instantaneous, 2 degrees at best | 35 |
+| `HAMMER-J` | noise jammer, 100 W, all-round antenna, 20 to 1500 MHz | 5 MHz | none | 30 |
+| `LANCE-J` | noise jammer, 50 W into a 9 dBi, 60 degree beam, 100 to 1500 MHz | 5 MHz | none | 25 |
 | `MAST-KIT` | mast extension | | | 10 |
 
 **Execute.** *Start mission* runs the clock (pause, 1x, 2x, 4x; 20 minutes). The
@@ -89,6 +91,21 @@ three minutes to set up). *Cue* sends the other DF teams onto the selected track
 the cue arrives after 5 to 15 seconds. Getting three teams onto a voice burst of a
 few seconds is the core skill.
 
+**Jamming.** The brief lists the tasks: *locate* targets (report a fix), and targets
+to *degrade* or *disrupt*, which is done with a jammer team. Tag the target's signal,
+select the track and give the jammer the task *Jam selected track*: *spot* puts all
+its power into 1 MHz around the track, *barrage* spreads it over 20 MHz (for
+hoppers, at 13 dB less power density). What counts is the jamming power that
+arrives at the target station compared with the signal that station is listening
+to, so the jammer needs a good path to where the target is: find it first, check
+the viewshed, turn a `LANCE-J` towards it. The Objectives section shows the effect
+right now (none, link degraded, link disrupted) and the time earned; an objective
+is met when the effect has been held for its total time. Jamming has a price: the
+jammer's exposure climbs many times faster than a listening team's (it is found
+after about six minutes of jamming in "Ridgeline Watch"), and
+while it radiates, your own receivers in reach hear the jamming on that frequency,
+so bearings on the jammed signal get worse or stop.
+
 **Exposure.** Each team has an exposure meter. It rises slowly while the team
 receives, up to three times faster with line of sight to enemy positions, and jumps
 with every cue or report the team transmits. When it fills, the enemy reacts and
@@ -96,7 +113,8 @@ the team is forced to relocate. High ground hears more and is seen more.
 
 **Debrief.** At the end (or with *End mission*) the debrief lists every target: the
 fix, its miss distance, the ellipse, whether the truth was inside, the time of the
-first bearing, the deadline and the points, then misidentifications, exposure
+first bearing, the deadline and the points, then the jamming objectives (effect
+time held, points), misidentifications, exposure
 events and the mission log. The map shows the true positions with every bearing and
 ellipse of the mission.
 
@@ -143,6 +161,7 @@ authoritative**: only the shape of the model follows P.833.
 | Emitter behaviour | Seeded transmit schedules (voice bursts of 2 to 10 s with gaps of 20 to 120 s; datalink with a 1 to 3 s gap every 60 to 180 s; continuous), hop sets of 50 channels on a 25 kHz raster with a 10 ms dwell, scripted movement, relocation after a tight fix | `src/sim/emitters.ts` |
 | Spectrum display | Power per bin for each 50 ms tick: noise floor in the RBW with a seeded fluctuation; a signal adds `Pr + 10 log10(min(1, RBW / BW))` for the share of the tick it was on the air; powers add linearly; a hopper paints only the dwells that happened while the receiver was looking | `src/spectrum/computeSpectrum.ts` |
 | Sweep | A span wider than the instantaneous bandwidth is covered segment by segment at the sweep rate; probability of intercept follows from that, it is not scripted | `src/spectrum/receiver.ts` |
+| Jamming | Noise jammer, power spread evenly over its bandwidth. Power into a target channel: `J = Pr + 10 log10(overlap / B_jam)` with `Pr` from `computeLink` (jammer to target station, the target's own antenna and height). `JNR = J - N` (N: kTB, 8 dB noise figure, external noise); `SINR = SNR_link - 10 log10(1 + 10^(JNR/10))`; several jammers add linearly. Degraded when the SINR is below the SNR the link needs (10 dB), disrupted when 10 dB further down. A hopper suffers only on the channels inside the jamming band. The same sum lowers the SNR of own DF sets and paints the jamming into own spectra | `src/rf/jamming.ts`, `src/game/missionSim.ts` |
 | Bearing error | Random part `sigma = max(sigma_min, k / sqrt(SNR))`; a fixed site bias per team and emitter from N(0, 3 degrees), doubled on a path that is not clear; no bearing below the kit's required SNR | `src/df/bearing.ts` |
 | Fix | Iterative weighted least squares in local metres, weights `1 / sigma^2`; covariance `(J^T W J)^-1`; 95 % ellipse (chi-square 5.991), CEP50 by `0.59 (sigma_a + sigma_b)`; GDOP and crossing angle | `src/df/fix.ts`, `src/df/gdop.ts` |
 | Scoring | `priority x accuracy x time` per target: accuracy 0 when the truth is outside the 95 % ellipse, 1 inside a tight ellipse, scaled down for larger ones; time 1 by the support deadline, less after; penalties for enemy signals called friendly or neutral, forced relocations and lost teams | `src/game/scoring.ts` |
@@ -172,6 +191,10 @@ the same mission.
 
 **Mission game**
 
+- **Jamming targets the located station.** Jamming works on receivers, and a real receiver is silent. Here every target is a transceiver: the jamming is judged at the located emitter's own site, against a wanted signal given by the scenario as an SNR (`linkSnrDb`, 40 to 45 dB in "Ridgeline Watch") instead of a modelled far end of the link. The thresholds (degraded below the required SNR, disrupted 10 dB lower) are a game rule, not a modem model.
+- **Jamming feedback is perfect.** The Objectives section shows the true effect on the target. A real jammer team gets no such report.
+- **The enemy does not react to jamming** other than by finding the jammer: no frequency change, no power increase, no relocation.
+- **The jammer's receiver is not blanked.** It hears its own transmission 20 dB below the transmit power instead of being switched off (no look-through timing).
 - **Fixes can miss their own ellipse.** The ellipse comes from the linearised covariance at the estimated position. With large bearing errors on bent paths (site bias up to several degrees) the estimate can sit well short of the emitter, where the ellipse is smaller than it should be.
 - **Site-bias allowance.** The kit reports only the random bearing error. The fix adds 3 degrees in quadrature per site (6 for a bearing the DF set reports as degraded) for the unknown site bias, and combines repeated bearings from one site into one, because repeats do not average the bias out. This is an addition to the spec.
 - **Bearing quality is known.** The DF set reports whether a path is clear, which in reality it could only estimate.
@@ -180,7 +203,7 @@ the same mission.
 - **Scanning teams** flag a frequency after four consecutive looks and report hopping as one band entry, not per channel.
 - **The operation is a schedule.** The FLOT and the unit follow keyframes; there is no ground combat, and the enemy only reacts through exposure, relocation and being overrun.
 - **External noise** is the P.372 man-made curve evaluated at the link frequency and floored at 0 dB; it is the same everywhere on the map.
-- **Balance.** The default scenario is tuned for seed 1337. With a 95-point force a scripted player fixes five of six targets for 105 of 190 points; the forest-covered `KESTREL-7` far to the north-east is the one that usually gets away. The scenario counts an ellipse of up to 2 km^2 as tight (the built-in default is 1).
+- **Balance.** The default scenario is tuned for seed 1337. With a 95-point force a scripted player that does not jam fixes five of six targets for 105 of the 190 locate points (the two jamming objectives add 50, and the budget of 130 leaves room for a jammer team); the forest-covered `KESTREL-7` far to the north-east is the one that usually gets away. The scenario counts an ellipse of up to 2 km^2 as tight (the built-in default is 1).
 
 **Propagation**
 
@@ -225,7 +248,7 @@ the same mission.
 
 `public/data/scenario.json` (schema version 2) holds "Ridgeline Watch": the
 mission settings (budget, mission length, noise environment, exposure, scoring,
-relocation chance, the drone's loiter path), the supported operation (FLOT
+relocation chance, the drone's loiter path, the objectives), the supported operation (FLOT
 keyframes, axis, phase lines, objective) and six enemy emitters of three fictional
 types: two `KESTREL-7` hopping voice nets, three `MAGPIE-3` command-post datalinks
 and one airborne `HERON-12` drone link. Each emitter's actual frequency or hop set
@@ -264,7 +287,7 @@ another map, but it is balanced for the default one.
 ```
 src/
   rf/        pure physics: fspl, profile, fresnel, diffraction, vegetation,
-             shadowing, antenna, noise (P.372), linkBudget (computeLink)
+             shadowing, antenna, noise (P.372), jamming, linkBudget (computeLink)
   terrain/   generate, landforms (landform and biome of a seed), landcover,
              sample (bilinear), hillshade, noise, rng
   sim/       engine (clock, link cache), emitters (schedules, hopping, movement),
@@ -274,7 +297,8 @@ src/
              signalList
   df/        bearing, fix, gdop, lobDisplay (time to live), lobView
   game/      missionSim (the headless mission), missionState, missionRuntime, kit,
-             teams, tasks, exposure, operation, scoring, threatCards,
+             teams, tasks, exposure, operation, objectives, objectivesPanel,
+             scoring, threatCards,
              missionScreens (brief, cards, debrief), planPanel, teamPanel,
              timeControls
   editor/    sandbox, scenarioIO, draft

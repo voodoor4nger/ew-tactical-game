@@ -25,6 +25,8 @@ export function taskText(task: TeamTask): string {
       return `scanning ${task.minMhz}-${task.maxMhz} MHz`;
     case 'watch':
       return `watching ${task.trackId}`;
+    case 'jam':
+      return `jamming ${task.trackId} (${task.mode})`;
     case 'move':
       return `moving to ${Math.round(task.toXM)}, ${Math.round(task.toYM)}`;
     default:
@@ -72,12 +74,20 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
       if (band.minMhz >= receiver.freqMinMhz && band.maxMhz <= receiver.freqMaxMhz) options.push({ value: `scan:${band.id}`, label: band.label });
     }
     if (receiver.df !== 'none') options.push({ value: 'watch', label: 'Watch selected track' });
+    const jammer = sim.kitFor(sensor).jammer;
+    if (jammer !== undefined) {
+      options.push(
+        { value: 'jam:spot', label: `Jam selected track (spot, ${jammer.spotBandwidthMhz} MHz)` },
+        { value: 'jam:barrage', label: `Jam selected track (barrage, ${jammer.barrageBandwidthMhz} MHz)` },
+      );
+    }
     options.push({ value: 'move', label: 'Move (then click the map)' });
     return options;
   };
 
   const currentValue = (task: TeamTask): string => {
     if (task.kind === 'scan') return `scan:${SCAN_BANDS.find((band) => band.minMhz === task.minMhz && band.maxMhz === task.maxMhz)?.id ?? ''}`;
+    if (task.kind === 'jam') return `jam:${task.mode}`;
     return task.kind;
   };
 
@@ -121,6 +131,14 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
           else if (value === 'watch') {
             const track = runtime.state.selectedTrack;
             if (track === null || !sim.setTask(sensor.id, { kind: 'watch', trackId: track.id })) cueNote.textContent = 'Select a track in the Signals list first.';
+          } else if (value === 'jam:spot' || value === 'jam:barrage') {
+            const track = runtime.state.selectedTrack;
+            if (track === null) cueNote.textContent = 'Select a track in the Signals list first.';
+            else if (!sim.setTask(sensor.id, { kind: 'jam', trackId: track.id, mode: value === 'jam:spot' ? 'spot' : 'barrage' })) {
+              cueNote.textContent = `${sensor.id} cannot transmit on ${track.freqMhz.toFixed(1)} MHz.`;
+            } else {
+              cueNote.textContent = `${sensor.id} is radiating: its exposure climbs fast, and own receivers lose that frequency.`;
+            }
           } else if (value === 'move') {
             moveArmedFor = sensor.id;
             cueNote.textContent = `Click the map to send ${sensor.id} there.`;
@@ -152,6 +170,7 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
       row.status.textContent = `${teamStatusText(team, timeS)} · ${taskText(team.task)} · exposure ${Math.round(100 * share)}%`;
       row.meter.style.width = `${100 * share}%`;
       row.meter.classList.toggle('is-high', share >= 0.7);
+      row.root.classList.toggle('is-jamming', team.task.kind === 'jam' && !team.lost);
       row.root.classList.toggle('is-lost', team.lost);
       row.root.classList.toggle('is-selected', state.selectedSensorId === sensor.id);
       if (moveArmedFor !== sensor.id && document.activeElement !== row.select) {

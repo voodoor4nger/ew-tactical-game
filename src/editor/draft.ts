@@ -41,15 +41,27 @@ export class ScenarioDraft {
   }
 
   /**
-   * Replaces the scenario's emitters. The whole scenario is validated first; an
-   * invalid edit throws (with the validator's message) and changes nothing.
+   * Replaces the scenario's emitters. Objectives and paths that refer to a removed
+   * emitter are dropped. The whole scenario is validated first; an invalid edit
+   * throws (with the validator's message) and changes nothing.
    */
   setEmitters(emitters: readonly ScenarioEmitter[]): void {
+    // Objectives and flight paths of an emitter that is no longer there go with it.
+    const ids = new Set(emitters.map((emitter) => emitter.id));
+    const current = this.currentScenario.mission;
+    const mission =
+      current === undefined
+        ? undefined
+        : {
+            ...current,
+            ...(current.objectives === undefined ? {} : { objectives: current.objectives.filter((objective) => ids.has(objective.emitterId)) }),
+            ...(current.paths === undefined ? {} : { paths: current.paths.filter((path) => ids.has(path.emitterId)) }),
+          };
     this.currentScenario = validateGameData({
       threats: this.catalogue.threats,
       sensors: this.catalogue.sensors,
       vegetation: this.catalogue.vegetation,
-      scenario: { ...this.currentScenario, emitters },
+      scenario: { ...this.currentScenario, ...(mission === undefined ? {} : { mission }), emitters },
     }).scenario;
     this.changed.emit('emitters');
   }

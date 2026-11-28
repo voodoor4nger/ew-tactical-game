@@ -6,7 +6,7 @@ import threatsJson from '../public/data/threats.json';
 import vegetationJson from '../public/data/vegetation.json';
 import { validateGameData } from '../src/data/loaders';
 import { sensorStation } from '../src/data/stations';
-import { kitReceiverSpec, kitSensorType, teamCostPoints, validateKit } from '../src/game/kit';
+import { jamBandwidthMhz, kitReceiverSpec, kitSensorType, teamCostPoints, validateKit } from '../src/game/kit';
 import { MissionState } from '../src/game/missionState';
 import { budgetText } from '../src/game/planPanel';
 import { GameState } from '../src/ui/gameState';
@@ -31,7 +31,13 @@ function newState(points = 100, maxSensors = 4): GameState {
 describe('kit catalogue', () => {
   it('holds the kit of the spec with its costs and receiver figures', () => {
     const byId = new Map(kit.receivers.map((receiver) => [receiver.id, receiver]));
-    expect([...byId.keys()]).toEqual(['SWEEP-W', 'SENTRY-D', 'VECTOR-DF']);
+    expect([...byId.keys()]).toEqual(['SWEEP-W', 'SENTRY-D', 'VECTOR-DF', 'HAMMER-J', 'LANCE-J']);
+    // Only the jammers can transmit.
+    expect(kit.receivers.filter((receiver) => receiver.jammer !== undefined).map((receiver) => receiver.id)).toEqual(['HAMMER-J', 'LANCE-J']);
+    expect(byId.get('HAMMER-J')).toMatchObject({ costPoints: 30, df: { kind: 'none' }, antenna: { kind: 'omni' }, jammer: { txPowerDbm: 50, spotBandwidthMhz: 1, barrageBandwidthMhz: 20 } });
+    expect(byId.get('LANCE-J')).toMatchObject({ costPoints: 25, freqMinMhz: 100, antenna: { kind: 'directional', gainDbi: 9 }, jammer: { txPowerDbm: 47 } });
+    expect(jamBandwidthMhz(byId.get('HAMMER-J')!.jammer!, 'spot')).toBe(1);
+    expect(jamBandwidthMhz(byId.get('HAMMER-J')!.jammer!, 'barrage')).toBe(20);
     expect(byId.get('SWEEP-W')).toMatchObject({ costPoints: 20, ibwMhz: 40, maxSweepRateMhzPerS: 2000, freqMinMhz: 20, freqMaxMhz: 3000, df: { kind: 'none' } });
     expect(byId.get('SENTRY-D')).toMatchObject({ costPoints: 15, ibwMhz: 10, maxSweepRateMhzPerS: 200, df: { kind: 'manual', sigmaMinDeg: 8, kDeg: 60 } });
     expect(byId.get('VECTOR-DF')).toMatchObject({ costPoints: 35, ibwMhz: 5, maxSweepRateMhzPerS: 100, freqMaxMhz: 1500, df: { kind: 'instantaneous', sigmaMinDeg: 2, kDeg: 30 } });
@@ -50,6 +56,15 @@ describe('kit catalogue', () => {
 
   it('rejects broken kit files with a message naming the field', () => {
     expect(() => validateKit({ ...kitJson, version: 9 })).toThrow(/version/);
+    const jammerAt = kitJson.receivers.findIndex((receiver) => receiver.id === 'HAMMER-J');
+    const withJammer = (jammer: unknown): unknown => ({
+      ...kitJson,
+      receivers: kitJson.receivers.map((receiver, index) => (index === jammerAt ? { ...receiver, jammer } : receiver)),
+    });
+    expect(() => validateKit(withJammer({ txPowerDbm: 50, spotBandwidthMhz: 5, barrageBandwidthMhz: 5 }))).toThrow(/jammer\.barrageBandwidthMhz must be greater than spotBandwidthMhz/);
+    expect(() => validateKit(withJammer({ txPowerDbm: '50', spotBandwidthMhz: 1, barrageBandwidthMhz: 20 }))).toThrow(/jammer\.txPowerDbm/);
+    expect(() => validateKit(withJammer({ txPowerDbm: 50, spotBandwidthMhz: 0, barrageBandwidthMhz: 20 }))).toThrow(/jammer\.spotBandwidthMhz/);
+    expect(() => validateKit(withJammer('yes'))).toThrow(/jammer must be an object/);
     const noRange = { ...kitJson, receivers: [{ ...kitJson.receivers[0], freqMaxMhz: 10 }] };
     expect(() => validateKit(noRange)).toThrow(/receivers\[0\]\.freqMaxMhz/);
     const badDf = { ...kitJson, receivers: [{ ...kitJson.receivers[2], df: { kind: 'instantaneous', sigmaMinDeg: 0, kDeg: 30 } }] };
@@ -118,8 +133,8 @@ describe('scenario mission settings', () => {
     const data = validateGameData(raw);
     expect(data.scenario.version).toBe(2);
     expect(data.scenario.mission).toMatchObject({
-      budgetPoints: 100,
-      maxTeams: 4,
+      budgetPoints: 130,
+      maxTeams: 5,
       missionLengthS: 1200,
       setupTimeS: 180,
       externalNoise: 'rural',

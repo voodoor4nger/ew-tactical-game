@@ -36,7 +36,12 @@ export function addPlanPanel(context: AppContext, runtime: MissionRuntime): void
     item.append(name, cost);
     item.title =
       `${receiver.freqMinMhz} to ${receiver.freqMaxMhz} MHz, IBW ${receiver.ibwMhz} MHz, ` +
-      `sweep ${receiver.maxSweepRateMhzPerS} MHz/s, DF ${receiver.df.kind}`;
+      `sweep ${receiver.maxSweepRateMhzPerS} MHz/s, DF ${receiver.df.kind}` +
+      (receiver.jammer === undefined
+        ? ''
+        : `. Jammer: ${Math.round(10 ** ((receiver.jammer.txPowerDbm - 30) / 10))} W of noise, ` +
+          `${receiver.jammer.spotBandwidthMhz} MHz spot or ${receiver.jammer.barrageBandwidthMhz} MHz barrage, ` +
+          `${receiver.antenna.kind === 'omni' ? 'all-round antenna' : `${receiver.antenna.beamwidthDeg} degree beam (turn it at the target)`}`);
     priceList.append(item);
   }
   const mastItem = document.createElement('li');

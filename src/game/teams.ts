@@ -52,6 +52,9 @@ export type MissionEventKind =
   | 'team-lost'
   | 'emitter-relocated'
   | 'emitter-overrun'
+  | 'jam-start'
+  | 'jam-stop'
+  | 'jam-effect'
   | 'report';
 
 /** Something that happened during the mission, for the log and the debrief. */

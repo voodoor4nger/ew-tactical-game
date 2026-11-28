@@ -15,6 +15,8 @@ import type { Fix } from '../df/fix';
 import { Emitter as EventEmitter } from '../render/emitter';
 import type { Unsubscribe } from '../render/emitter';
 import { bearingDeg } from '../rf/antenna';
+import { combineJnrDb, hopCoverageShare, jamDesensitisationDb, jamEffectOf, jamInBandCorrectionDb, jammedSinrDb } from '../rf/jamming';
+import type { JamEffect } from '../rf/jamming';
 import { computeLink } from '../rf/linkBudget';
 import type { ClutterDefinition } from '../sim/clutter';
 import { emitterPositionAt, relocateEmitter, silenceSchedule, transmissionEndAfterS } from '../sim/emitters';
@@ -30,14 +32,16 @@ import { traceMedianDbm } from '../spectrum/tracks';
 import { isInsideMap, mapHeightM, mapWidthM, sampleLandCover } from '../terrain/sample';
 import { LandCover } from '../data/types';
 import type { GameState } from '../ui/gameState';
-import { DEFAULT_EXPOSURE_SETTINGS, exposureRatePerS } from './exposure';
+import { DEFAULT_EXPOSURE_SETTINGS, exposureRatePerS, jamExposureRatePerS } from './exposure';
+import { VICTIM_NOISE_FIGURE_DB, jamCreditRate, jamObjectivePoints, jamObjectives, locateEmitterIds } from './objectives';
+import type { JamObjective } from './objectives';
 import { isFriendlySide, supportDeadlineS } from './operation';
 import { DEFAULT_SCORING_SETTINGS, scoreMission } from './scoring';
 import type { MissionScore } from './scoring';
 import { threatPriority } from './threatCards';
 import type { ThreatCard } from './threatCards';
 import type { ExposureSettings } from './exposure';
-import { kitReceiverSpec } from './kit';
+import { jamBandwidthMhz, kitReceiverSpec } from './kit';
 import type { KitCatalogue, KitReceiver } from './kit';
 import { MissionState } from './missionState';
 import {
@@ -75,6 +79,41 @@ const EMITTER_RELOCATION_MAX_M = 3000;
 /** Forced team relocations go 1 to 1.5 km. */
 const TEAM_RELOCATION_MIN_M = 1000;
 const TEAM_RELOCATION_MAX_M = 1500;
+
+/** The jamming state of the targets is re-evaluated this often (ticks). */
+const JAM_EVAL_TICKS = 20;
+/** A jammer's own receiver hears its transmitter this far below the transmit power (dB). */
+const JAM_SELF_COUPLING_DB = 20;
+
+/** A team that is radiating noise right now. */
+export interface ActiveJam {
+  readonly teamId: string;
+  readonly trackId: string;
+  readonly mode: 'spot' | 'barrage';
+  readonly centerMhz: number;
+  readonly bandwidthMhz: number;
+  readonly txPowerDbm: number;
+}
+
+/** Where a jamming objective stands. */
+export interface JamObjectiveStatus {
+  readonly objective: JamObjective;
+  /** Label of the target emitter (ground truth: for the debrief). */
+  readonly label: string;
+  /** Effect on the target's link right now. */
+  readonly effect: JamEffect;
+  /** Share of the target's channels the jamming reaches (1 for a fixed frequency, 0 when nothing reaches it). */
+  readonly coverageShare: number;
+  /** Jammer-to-noise ratio at the target's receiver (dB); -Infinity when not jammed. */
+  readonly jnrDb: number;
+  /** SINR of the target's link (dB). */
+  readonly sinrDb: number;
+  /** Objective time earned so far (s). */
+  readonly effectiveS: number;
+  readonly complete: boolean;
+  /** The target has been overrun: nothing left to jam. */
+  readonly overrun: boolean;
+}
 
 /** A stored bearing, or why none could be taken. */
 export type TeamBearingResult =
@@ -127,6 +166,19 @@ export class MissionSim {
   private pendingRelocations: Array<{ emitterId: string; trackId: string; afterS: number; number: number }> = [];
   private relocationCount = 0;
   private readonly overrun = new Set<string>();
+  /** Jamming objectives by target emitter id. */
+  private jamTargets: JamObjective[] = [];
+  /** Objective time earned per target emitter id (s). */
+  private readonly jamEffectiveS = new Map<string, number>();
+  /** Latest evaluation per target emitter id. */
+  private readonly jamNow = new Map<string, { effect: JamEffect; coverageShare: number; jnrDb: number; sinrDb: number }>();
+  /** Strongest effect logged so far per target emitter id. */
+  private readonly jamLogged = new Map<string, JamEffect>();
+  private jamDirty = true;
+  /** Whole jammer power arriving at an own receiver (dBm), by 'jammer|receiver'. */
+  private readonly jamAtSensor = new Map<string, { stamp: string; prDbm: number }>();
+  private readonly jamSources = new Map<string, { stamp: string; emitter: SimEmitter }>();
+  private readonly objectivesChanged = new EventEmitter<void>();
   /** Where each enemy emitter was at mission start (deadlines refer to this). */
   private readonly startPositions = new Map<string, { xM: number; yM: number }>();
   private readonly teamsChanged = new EventEmitter<void>();
@@ -159,7 +211,11 @@ export class MissionSim {
       this.teamStatus.delete(sensor.id);
       this.teamsChanged.emit();
     });
-    this.state.on('shadowingChanged', () => this.linkCache.clear());
+    this.state.on('shadowingChanged', () => {
+      this.linkCache.clear();
+      this.jamAtSensor.clear();
+      this.jamDirty = true;
+    });
     // Every track's current fix follows its bearings.
     this.mission.on('lobsChanged', () => {
       for (const track of this.mission.tracks) {
@@ -200,6 +256,13 @@ export class MissionSim {
     this.pendingRelocations = [];
     this.relocationCount = 0;
     this.overrun.clear();
+    this.jamTargets = jamObjectives(this.settings.objectives, () => 0);
+    this.jamEffectiveS.clear();
+    this.jamNow.clear();
+    this.jamLogged.clear();
+    this.jamAtSensor.clear();
+    this.jamSources.clear();
+    this.jamDirty = true;
     this.startPositions.clear();
     for (const emitter of this.emitterList) {
       if (emitter.side === 'enemy') this.startPositions.set(emitter.id, emitterPositionAt(emitter, 0));
@@ -209,6 +272,7 @@ export class MissionSim {
     this.mission.setPhase('plan');
     this.teamsChanged.emit();
     this.possibleChanged.emit();
+    this.objectivesChanged.emit();
   }
 
   /** Replaces the background clutter; takes effect with the next `rebuild`. */
@@ -263,6 +327,10 @@ export class MissionSim {
 
   onPossibleSignalsChanged(listener: () => void): Unsubscribe {
     return this.possibleChanged.on(listener);
+  }
+
+  onObjectivesChanged(listener: () => void): Unsubscribe {
+    return this.objectivesChanged.on(listener);
   }
 
   kitFor(sensor: Readonly<PlacedSensor>): KitReceiver {
@@ -322,7 +390,189 @@ export class MissionSim {
   sourcesFor(sensor: Readonly<PlacedSensor>): SpectrumSource[] {
     const sources: SpectrumSource[] = [];
     for (const emitter of this.emitterList) sources.push({ emitter, prDbm: this.linkFor(sensor, emitter).prDbm });
+    // Own jammers are on the air too: they bury whatever they jam in every own receiver in reach.
+    for (const jam of this.activeJams()) sources.push({ emitter: this.jamSource(jam), prDbm: this.jamPowerAtSensor(jam, sensor) });
     return sources;
+  }
+
+  // --- jamming --------------------------------------------------------------------------
+
+  /** The teams that are radiating right now: on a jam task, set up, and on an existing track. */
+  activeJams(): ActiveJam[] {
+    const jams: ActiveJam[] = [];
+    const timeS = this.engine.timeS;
+    for (const sensor of this.state.sensors) {
+      const status = this.teamStatus.get(sensor.id);
+      if (status === undefined || status.task.kind !== 'jam' || !isReceiving(status, timeS)) continue;
+      const jammer = this.kitFor(sensor).jammer;
+      const track = this.mission.getTrack(status.task.trackId);
+      if (jammer === undefined || track === undefined) continue;
+      jams.push({
+        teamId: sensor.id,
+        trackId: track.id,
+        mode: status.task.mode,
+        centerMhz: track.freqMhz,
+        bandwidthMhz: jamBandwidthMhz(jammer, status.task.mode),
+        txPowerDbm: jammer.txPowerDbm,
+      });
+    }
+    return jams;
+  }
+
+  /** The jammer's transmit station: the team's antenna (mast and azimuth included) with the jammer's power. */
+  private jamStation(jam: ActiveJam): Station | null {
+    const sensor = this.state.getSensor(jam.teamId);
+    if (sensor === undefined) return null;
+    return { ...sensorStation(this.state.sensorTypeOf(sensor.id), sensor), txPowerDbm: jam.txPowerDbm };
+  }
+
+  /** The jamming as a signal for the spectrum display: a flat block of noise as wide as the jamming band. */
+  private jamSource(jam: ActiveJam): SimEmitter {
+    const stamp = `${jam.centerMhz}:${jam.bandwidthMhz}:${this.sensorVersions.get(jam.teamId) ?? 0}`;
+    const known = this.jamSources.get(jam.teamId);
+    if (known !== undefined && known.stamp === stamp) return known.emitter;
+    const sensor = this.state.getSensor(jam.teamId);
+    const station = this.jamStation(jam);
+    const emitter: SimEmitter = {
+      id: `JAM:${jam.teamId}`,
+      label: `own jammer ${jam.teamId}`,
+      side: 'friendly',
+      threatId: null,
+      signalType: 'noise jamming',
+      xM: sensor?.xM ?? 0,
+      yM: sensor?.yM ?? 0,
+      antennaHeightM: station?.antennaHeightM ?? 0,
+      antennaGainDbi: station?.antenna.gainDbi ?? 0,
+      txPowerDbm: jam.txPowerDbm,
+      bandwidthHz: jam.bandwidthMhz * 1e6,
+      freqMhz: jam.centerMhz,
+      hopSet: null,
+      schedule: Float64Array.of(0, Number.MAX_VALUE),
+      path: null,
+    };
+    this.jamSources.set(jam.teamId, { stamp, emitter });
+    return emitter;
+  }
+
+  private linkOptions(bandwidthHz: number): Parameters<typeof computeLink>[4] {
+    return {
+      bandwidthHz,
+      vegetation: this.data.vegetation,
+      shadowingEnabled: this.state.shadowingEnabled,
+      miscLossDb: this.data.scenario.miscLossDb,
+      externalNoise: this.settings.externalNoise,
+    };
+  }
+
+  /** Whole jammer power arriving at one of the player's own receivers (dBm). */
+  private jamPowerAtSensor(jam: ActiveJam, sensor: Readonly<PlacedSensor>): number {
+    if (sensor.id === jam.teamId) return jam.txPowerDbm - JAM_SELF_COUPLING_DB;
+    const stamp = `${this.sensorVersions.get(jam.teamId) ?? 0}:${this.sensorVersions.get(sensor.id) ?? 0}:${jam.centerMhz}:${jam.txPowerDbm}`;
+    const key = `${jam.teamId}|${sensor.id}`;
+    const known = this.jamAtSensor.get(key);
+    if (known !== undefined && known.stamp === stamp) return known.prDbm;
+    const tx = this.jamStation(jam);
+    const rx: Station = sensorStation(this.state.sensorTypeOf(sensor.id), sensor);
+    const prDbm = tx === null ? -Infinity : computeLink(tx, rx, jam.centerMhz, this.terrain, this.linkOptions(jam.bandwidthMhz * 1e6)).prDbm;
+    this.jamAtSensor.set(key, { stamp, prDbm });
+    return prDbm;
+  }
+
+  /**
+   * How a jamming band lies on an emitter's signal: the correction (dB) from the whole
+   * jammer power to the part inside one channel of the signal, and the share of the
+   * emitter's channels the band reaches.
+   */
+  private jamOverlap(jam: ActiveJam, emitter: SimEmitter): { correctionDb: number; share: number } {
+    const channelMhz = emitter.bandwidthHz / 1e6;
+    if (emitter.hopSet === null) {
+      const correctionDb = jamInBandCorrectionDb(jam.centerMhz, jam.bandwidthMhz, emitter.freqMhz, channelMhz);
+      return { correctionDb, share: correctionDb > -Infinity ? 1 : 0 };
+    }
+    const share = hopCoverageShare(emitter.hopSet.channelsMhz, channelMhz, jam.centerMhz, jam.bandwidthMhz);
+    return { correctionDb: share > 0 ? 10 * Math.log10(Math.min(1, channelMhz / jam.bandwidthMhz)) : -Infinity, share };
+  }
+
+  /**
+   * How much own jamming pushes down the SNR of an emitter's signal in a team's
+   * receiver (dB, never negative). A jammer that reaches only a minority of a
+   * hopper's channels leaves enough of it clean and counts as none.
+   */
+  jamDesensitisationAt(sensor: Readonly<PlacedSensor>, emitter: SimEmitter, noiseDbm: number): number {
+    const jnrs: number[] = [];
+    for (const jam of this.activeJams()) {
+      const { correctionDb, share } = this.jamOverlap(jam, emitter);
+      if (share < 0.5) continue;
+      jnrs.push(this.jamPowerAtSensor(jam, sensor) + correctionDb - noiseDbm);
+    }
+    return jamDesensitisationDb(combineJnrDb(jnrs));
+  }
+
+  /** Re-evaluates the effect of the active jammers on every jamming objective's target. */
+  private evaluateJamming(): void {
+    this.jamDirty = false;
+    const jams = this.activeJams();
+    const timeS = this.engine.timeS;
+    let changed = false;
+    for (const objective of this.jamTargets) {
+      const emitter = this.emitterList.find((candidate) => candidate.id === objective.emitterId);
+      let jnrDb = -Infinity;
+      let coverageShare = 0;
+      if (emitter !== undefined && !this.overrun.has(emitter.id) && jams.length > 0) {
+        const position = emitterPositionAt(emitter, timeS);
+        // The target station as a receiver: its own antenna, at its own site.
+        const rx: Station = {
+          xM: position.xM,
+          yM: position.yM,
+          antennaHeightM: emitter.antennaHeightM,
+          antenna: { kind: 'omni', gainDbi: emitter.antennaGainDbi },
+          noiseFigureDb: VICTIM_NOISE_FIGURE_DB,
+          snrReqDb: objective.requiredSnrDb,
+        };
+        const jnrs: number[] = [];
+        for (const jam of jams) {
+          const { correctionDb, share } = this.jamOverlap(jam, emitter);
+          const tx = this.jamStation(jam);
+          if (!(share > 0) || tx === null) continue;
+          const link = computeLink(tx, rx, emitter.freqMhz, this.terrain, this.linkOptions(emitter.bandwidthHz));
+          jnrs.push(link.prDbm + correctionDb - link.noiseDbm);
+          coverageShare = Math.max(coverageShare, share);
+        }
+        jnrDb = combineJnrDb(jnrs);
+      }
+      const sinrDb = jammedSinrDb(objective.linkSnrDb, jnrDb);
+      const effect = jamEffectOf(sinrDb, objective.requiredSnrDb);
+      const before = this.jamNow.get(objective.emitterId);
+      if (before === undefined || before.effect !== effect || before.coverageShare !== coverageShare) changed = true;
+      this.jamNow.set(objective.emitterId, { effect, coverageShare, jnrDb, sinrDb });
+      // The log notes the first time a target's link is degraded, and the first time it is disrupted.
+      const logged = this.jamLogged.get(objective.emitterId) ?? 'none';
+      if (effect !== 'none' && (logged === 'none' || (logged === 'degraded' && effect === 'disrupted'))) {
+        this.jamLogged.set(objective.emitterId, effect);
+        const by = jams.map((jam) => jam.teamId).join(', ');
+        this.log('jam-effect', jams[0]?.teamId ?? null, `Jamming by ${by} takes effect: a target link is ${effect}`);
+      }
+    }
+    if (changed) this.objectivesChanged.emit();
+  }
+
+  /** Where every jamming objective stands. */
+  get jamObjectiveStatus(): JamObjectiveStatus[] {
+    return this.jamTargets.map((objective) => {
+      const now = this.jamNow.get(objective.emitterId);
+      const effectiveS = this.jamEffectiveS.get(objective.emitterId) ?? 0;
+      return {
+        objective,
+        label: this.emitterList.find((emitter) => emitter.id === objective.emitterId)?.label ?? objective.emitterId,
+        effect: now?.effect ?? 'none',
+        coverageShare: now?.coverageShare ?? 0,
+        jnrDb: now?.jnrDb ?? -Infinity,
+        sinrDb: now?.sinrDb ?? objective.linkSnrDb,
+        effectiveS,
+        complete: effectiveS >= objective.durationS,
+        overrun: this.overrun.has(objective.emitterId),
+      };
+    });
   }
 
   /**
@@ -378,9 +628,24 @@ export class MissionSim {
       const known = firstBearingS.get(lob.truthEmitterId);
       if (known === undefined || lob.timeS < known) firstBearingS.set(lob.truthEmitterId, lob.timeS);
     }
+    const enemyIds = this.emitterList.filter((emitter) => emitter.side === 'enemy').map((emitter) => emitter.id);
+    const locateIds = new Set(locateEmitterIds(this.settings.objectives, enemyIds));
+    const priorityOf = (emitterId: string): number =>
+      threatPriority(cards, this.emitterList.find((emitter) => emitter.id === emitterId)?.threatId ?? null);
+    const status = this.jamObjectiveStatus;
     return scoreMission({
+      jamming: jamObjectives(this.settings.objectives, priorityOf).map((objective, index) => ({
+        emitterId: objective.emitterId,
+        label: status[index]?.label ?? objective.emitterId,
+        task: objective.task,
+        description: objective.description,
+        maxPoints: objective.points,
+        requiredS: objective.durationS,
+        effectiveS: status[index]?.effectiveS ?? 0,
+        points: jamObjectivePoints(objective, status[index]?.effectiveS ?? 0),
+      })),
       targets: this.emitterList
-        .filter((emitter) => emitter.side === 'enemy')
+        .filter((emitter) => emitter.side === 'enemy' && locateIds.has(emitter.id))
         .map((emitter) => {
           const start = this.startPositions.get(emitter.id) ?? { xM: emitter.xM, yM: emitter.yM };
           return {
@@ -416,6 +681,24 @@ export class MissionSim {
         sweepStartMs: this.engine.timeMs,
         sweepRateFactor: 1,
       }));
+    } else if (task.kind === 'jam') {
+      const track = this.mission.getTrack(task.trackId);
+      const jammer = this.kitFor(sensor).jammer;
+      // The jammer must be able to transmit on the track's frequency.
+      if (track === undefined || jammer === undefined) return false;
+      if (track.freqMhz < receiver.freqMinMhz || track.freqMhz > receiver.freqMaxMhz) return false;
+      this.setTuning(teamId, clampTuning(receiver, {
+        centerMhz: track.freqMhz,
+        spanMhz: receiver.ibwMhz,
+        rbwHz: TASK_RBW_HZ,
+        sweepStartMs: this.engine.timeMs,
+        sweepRateFactor: 1,
+      }));
+      this.teamStatus.set(teamId, { ...status, task });
+      this.jamDirty = true;
+      this.log('jam-start', teamId, `${teamId} is jamming ${track.id} (${task.mode}, ${jamBandwidthMhz(jammer, task.mode)} MHz wide)`);
+      this.teamsChanged.emit();
+      return true;
     } else if (task.kind === 'scan') {
       if (!(task.maxMhz > task.minMhz)) return false;
       this.setTuning(teamId, clampTuning(receiver, {
@@ -432,12 +715,21 @@ export class MissionSim {
       if (operation !== undefined && !isFriendlySide(operation, this.engine.timeS, task.toXM, task.toYM)) return false;
       this.teamPositions.set(teamId, { xM: sensor.xM, yM: sensor.yM });
       this.teamStatus.set(teamId, { ...status, task, moving: true });
+      this.stoppedJamming(teamId, status);
       this.teamsChanged.emit();
       return true;
     }
+    this.stoppedJamming(teamId, status);
     this.teamStatus.set(teamId, { ...status, task });
     this.teamsChanged.emit();
     return true;
+  }
+
+  /** Notes that a team which was jamming has been given another task. */
+  private stoppedJamming(teamId: string, before: TeamStatus): void {
+    if (before.task.kind !== 'jam') return;
+    this.jamDirty = true;
+    this.log('jam-stop', teamId, `${teamId} stopped jamming ${before.task.trackId}`);
   }
 
   /**
@@ -500,7 +792,8 @@ export class MissionSim {
       originYM: sensor.yM,
       trueBearingDeg,
       antennaAzimuthDeg: aimed.azimuthDeg,
-      linkSnrDb: link.snrDb,
+      // Own jamming on the signal's frequency raises the noise in the DF set too.
+      linkSnrDb: link.snrDb - this.jamDesensitisationAt(aimed, emitter, link.noiseDbm),
       losClear: link.losClear,
     });
     if (!outcome.ok) return outcome;
@@ -579,7 +872,12 @@ export class MissionSim {
       if (!this.losShares.has(sensor.id) || tickIndex % EXPOSURE_LOS_REFRESH_TICKS === 0) {
         this.losShares.set(sensor.id, this.enemyLosShare(sensor));
       }
-      const exposure = status.exposure + exposureRatePerS(this.losShares.get(sensor.id) ?? 0, this.exposureSettings) * dtS;
+      const exposure =
+        status.exposure +
+        (exposureRatePerS(this.losShares.get(sensor.id) ?? 0, this.exposureSettings) +
+          // A jammer cannot hide: it is the strongest signal on the air.
+          (status.task.kind === 'jam' ? jamExposureRatePerS(this.exposureSettings) : 0)) *
+          dtS;
       status = { ...status, exposure };
       this.teamStatus.set(sensor.id, status);
 
@@ -640,9 +938,29 @@ export class MissionSim {
 
     this.processRelocations(timeS);
     if (tickIndex % 20 === 0) this.processOverrun(timeS);
+    this.advanceJamming(tickIndex, dtS);
     if (this.engine.finished) this.end();
     // The panel shows meters and countdowns: refresh it once a second.
     if (teamsDirty || tickIndex % 20 === 0) this.teamsChanged.emit();
+  }
+
+  /** Jamming objectives earn time while their effect holds. */
+  private advanceJamming(tickIndex: number, dtS: number): void {
+    if (this.jamTargets.length === 0) return;
+    if (this.jamDirty || tickIndex % JAM_EVAL_TICKS === 0) this.evaluateJamming();
+    let earned = false;
+    for (const objective of this.jamTargets) {
+      const now = this.jamNow.get(objective.emitterId);
+      if (now === undefined) continue;
+      const rate = jamCreditRate(objective.task, now.effect, now.coverageShare);
+      if (!(rate > 0)) continue;
+      const before = this.jamEffectiveS.get(objective.emitterId) ?? 0;
+      if (before >= objective.durationS) continue;
+      this.jamEffectiveS.set(objective.emitterId, Math.min(objective.durationS, before + rate * dtS));
+      earned = true;
+    }
+    // Progress is shown as whole seconds: once a second is enough.
+    if (earned && tickIndex % JAM_EVAL_TICKS === 0) this.objectivesChanged.emit();
   }
 
   /** Share of the enemy emitters to which a team has geometric line of sight. */
@@ -665,6 +983,7 @@ export class MissionSim {
 
   private enemyReaction(sensor: Readonly<PlacedSensor>, status: TeamStatus, timeS: number): void {
     if (this.exposureSettings.penalty === 'lost') {
+      this.stoppedJamming(sensor.id, status);
       this.teamStatus.set(sensor.id, { ...status, lost: true, task: IDLE_TASK });
       this.log('team-lost', sensor.id, `${sensor.id} was found by the enemy and is lost`);
       return;
@@ -677,6 +996,7 @@ export class MissionSim {
       if (sampleLandCover(this.terrain, target.xM, target.yM) !== LandCover.Water) break;
     }
     this.teamPositions.set(sensor.id, { xM: sensor.xM, yM: sensor.yM });
+    this.stoppedJamming(sensor.id, status);
     this.teamStatus.set(sensor.id, {
       ...status,
       exposure: this.exposureSettings.afterRelocation,
@@ -742,6 +1062,7 @@ export class MissionSim {
 
   private bumpSensor(sensorId: string): void {
     this.sensorVersions.set(sensorId, (this.sensorVersions.get(sensorId) ?? 0) + 1);
+    this.jamDirty = true;
   }
 
   private log(kind: MissionEventKind, teamId: string | null, text: string): void {

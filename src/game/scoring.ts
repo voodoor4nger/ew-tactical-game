@@ -10,6 +10,8 @@
  *  - timeFactor: 1 for a fix nominated by the target's support deadline (the moment
  *    the forward line of own troops comes within the support distance of it), or
  *    when it has none; `lateFactor` after it.
+ *  - jamming objectives: points in proportion to the time the asked effect was held
+ *    (see src/game/objectives.ts); evaluated by the simulation and passed in.
  *  - penalties: enemy tracks identified as friendly or neutral, teams lost, forced
  *    relocations.
  */
@@ -71,8 +73,24 @@ export interface Misidentification {
   readonly truthLabel: string;
 }
 
+/** Result of one jamming objective. */
+export interface JamScore {
+  readonly emitterId: string;
+  readonly label: string;
+  readonly task: 'degrade' | 'disrupt';
+  readonly description: string | null;
+  readonly maxPoints: number;
+  /** Time the effect had to be held (s). */
+  readonly requiredS: number;
+  /** Objective time earned (s), at most `requiredS`. */
+  readonly effectiveS: number;
+  readonly points: number;
+}
+
 export interface MissionScore {
   readonly targets: readonly TargetScore[];
+  readonly jamming: readonly JamScore[];
+  readonly jamPoints: number;
   readonly misidentifications: readonly Misidentification[];
   readonly lostTeams: number;
   readonly forcedRelocations: number;
@@ -98,6 +116,8 @@ export function timeFactor(nominatedAtS: number, deadlineS: number | null, setti
 
 export interface ScoringInput {
   readonly targets: readonly ScoringTarget[];
+  /** Jamming objectives, already evaluated by the simulation. Absent: none. */
+  readonly jamming?: readonly JamScore[];
   readonly tracks: readonly SignalTrack[];
   readonly nominatedFixes: readonly Fix[];
   /** First bearing time per emitter id. */
@@ -170,19 +190,23 @@ export function scoreMission(input: ScoringInput): MissionScore {
   const lostTeams = input.events.filter((event) => event.kind === 'team-lost').length;
   const forcedRelocations = input.events.filter((event) => event.kind === 'forced-relocation').length;
   const targetPoints = targets.reduce((sum, target) => sum + target.points, 0);
+  const jamming = input.jamming ?? [];
+  const jamPoints = jamming.reduce((sum, entry) => sum + entry.points, 0);
   const penaltyPoints =
     misidentifications.length * settings.misidentificationPenalty +
     lostTeams * settings.lostTeamPenalty +
     forcedRelocations * settings.forcedRelocationPenalty;
   return {
     targets,
+    jamming,
+    jamPoints,
     misidentifications,
     lostTeams,
     forcedRelocations,
     targetPoints,
     penaltyPoints,
-    total: targetPoints - penaltyPoints,
-    maxPoints: input.targets.reduce((sum, target) => sum + target.priority, 0),
+    total: targetPoints + jamPoints - penaltyPoints,
+    maxPoints: input.targets.reduce((sum, target) => sum + target.priority, 0) + jamming.reduce((sum, entry) => sum + entry.maxPoints, 0),
     targetsFound: targets.filter((target) => target.found).length,
     targetsFixed: targets.filter((target) => target.insideEllipse).length,
   };

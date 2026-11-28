@@ -5,7 +5,9 @@
  */
 import type { AppContext } from '../ui/appContext';
 import type { MissionRuntime } from './missionRuntime';
-import type { MissionScore, TargetScore } from './scoring';
+import { formatHoldTime, objectiveLines, objectiveVerb } from './objectives';
+import type { JamScore, MissionScore, TargetScore } from './scoring';
+import { threatPriority } from './threatCards';
 import type { ThreatCard } from './threatCards';
 import { formatMissionClock } from './timeControls';
 
@@ -60,6 +62,19 @@ export function debriefRow(target: TargetScore): string[] {
     target.points.toFixed(1),
   ];
 }
+
+/** One row of the debrief's jamming table as plain strings. */
+export function jamDebriefRow(entry: JamScore): string[] {
+  return [
+    entry.label,
+    objectiveVerb(entry.task),
+    `${Math.floor(entry.effectiveS)} s of ${formatHoldTime(entry.requiredS)}`,
+    entry.effectiveS >= entry.requiredS ? 'achieved' : entry.effectiveS > 0 ? 'partly' : 'no effect',
+    `${entry.points.toFixed(1)} / ${entry.maxPoints}`,
+  ];
+}
+
+export const JAM_DEBRIEF_COLUMNS: readonly string[] = ['Target', 'Task', 'Effect held', 'Result', 'Points'];
 
 export const DEBRIEF_COLUMNS: readonly string[] = [
   'Target', 'Priority', 'Result', 'Miss', '95 % ellipse', 'Truth inside', 'First bearing', 'Deadline', 'Timing', 'Points',
@@ -137,6 +152,35 @@ export function addMissionScreens(context: AppContext, runtime: MissionRuntime, 
     const operation = settings.operation;
     open(operation?.name ?? context.data.scenario.name);
     if (settings.briefing !== undefined) body.append(make('p', 'modal-text modal-lead', settings.briefing));
+    {
+      // The task list: what to locate, what to degrade or disrupt.
+      const emitters = runtime.sim.emitters.filter((emitter) => emitter.side === 'enemy');
+      const threatOf = (emitterId: string): string | null => emitters.find((emitter) => emitter.id === emitterId)?.threatId ?? null;
+      const lines = objectiveLines(
+        settings.objectives,
+        emitters.map((emitter) => emitter.id),
+        (emitterId) => cards.find((card) => card.threatId === threatOf(emitterId))?.name ?? threatOf(emitterId) ?? 'unknown system',
+        (emitterId) => threatPriority(cards, threatOf(emitterId)),
+      );
+      if (lines.length > 0) {
+        const tasks = make('section', 'modal-section');
+        tasks.id = 'brief-tasks';
+        tasks.append(make('h3', 'modal-subtitle', 'Your tasks'));
+        const taskList = make('ul', 'modal-list');
+        for (const line of lines) taskList.append(make('li', '', line));
+        tasks.append(taskList);
+        if (lines.some((line) => !line.startsWith('Locate'))) {
+          tasks.append(
+            make(
+              'p',
+              'modal-text',
+              'Degrade and disrupt are jamming tasks. Find the signal, work out where it comes from, and put a jammer team where it has a clear path to that station: the jamming has to arrive stronger than the signal the station is listening to. A jammer is found quickly, and it blinds your own receivers on that frequency while it is on.',
+            ),
+          );
+        }
+        body.append(tasks);
+      }
+    }
     if (operation !== undefined) {
       const section = make('section', 'modal-section');
       section.append(make('h3', 'modal-subtitle', `Supported manoeuvre: ${operation.unitName} (${operation.echelon === 'BN' ? 'battalion' : 'brigade'})`));
@@ -186,6 +230,21 @@ export function addMissionScreens(context: AppContext, runtime: MissionRuntime, 
       tbody.append(row);
     }
     table.append(thead, tbody);
+    const jamTable = make('table', 'debrief-table');
+    jamTable.id = 'debrief-jamming';
+    if (score.jamming.length > 0) {
+      const jamHead = make('tr', '');
+      for (const column of JAM_DEBRIEF_COLUMNS) jamHead.append(make('th', '', column));
+      const jamThead = make('thead', '');
+      jamThead.append(jamHead);
+      const jamBody = make('tbody', '');
+      for (const entry of score.jamming) {
+        const row = make('tr', entry.effectiveS >= entry.requiredS ? 'is-hit' : entry.effectiveS > 0 ? '' : 'is-miss');
+        for (const cell of jamDebriefRow(entry)) row.append(make('td', '', cell));
+        jamBody.append(row);
+      }
+      jamTable.append(jamThead, jamBody);
+    }
     const penalties = make('ul', 'modal-list');
     penalties.id = 'debrief-penalties';
     const settings = runtime.settings.scoring;
@@ -200,6 +259,7 @@ export function addMissionScreens(context: AppContext, runtime: MissionRuntime, 
     body.append(
       summary,
       table,
+      ...(score.jamming.length > 0 ? [make('h3', 'modal-subtitle', `Jamming (${score.jamPoints.toFixed(1)} points)`), jamTable] : []),
       make('h3', 'modal-subtitle', `Penalties (−${score.penaltyPoints})`),
       penalties,
       make('h3', 'modal-subtitle', 'Mission log'),

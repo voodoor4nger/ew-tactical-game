@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Fictional EW kit. A team is one receiver plus an optional mast extension.",
+  "note": "Fictional EW kit. A team is one receiver or jammer plus an optional mast extension.",
   "receivers": [
     {
       "id": "SWEEP-W",
@@ -46,6 +46,38 @@
       "antennaHeightM": 3,
       "antenna": { "kind": "omni", "gainDbi": 2 },
       "df": { "kind": "instantaneous", "sigmaMinDeg": 2, "kDeg": 30 }
+    },
+    {
+      "id": "HAMMER-J",
+      "role": "Noise jammer, all-round",
+      "costPoints": 30,
+      "freqMinMhz": 20,
+      "freqMaxMhz": 1500,
+      "ibwMhz": 5,
+      "rbwOptionsHz": [10000, 25000, 100000],
+      "maxSweepRateMhzPerS": 100,
+      "noiseFigureDb": 8,
+      "snrReqDb": 10,
+      "antennaHeightM": 3,
+      "antenna": { "kind": "omni", "gainDbi": 2 },
+      "df": { "kind": "none" },
+      "jammer": { "txPowerDbm": 50, "spotBandwidthMhz": 1, "barrageBandwidthMhz": 20 }
+    },
+    {
+      "id": "LANCE-J",
+      "role": "Noise jammer, directional",
+      "costPoints": 25,
+      "freqMinMhz": 100,
+      "freqMaxMhz": 1500,
+      "ibwMhz": 5,
+      "rbwOptionsHz": [10000, 25000, 100000],
+      "maxSweepRateMhzPerS": 100,
+      "noiseFigureDb": 8,
+      "snrReqDb": 10,
+      "antennaHeightM": 3,
+      "antenna": { "kind": "directional", "gainDbi": 9, "beamwidthDeg": 60, "frontToBackDb": 20 },
+      "df": { "kind": "none" },
+      "jammer": { "txPowerDbm": 47, "spotBandwidthMhz": 1, "barrageBandwidthMhz": 20 }
     }
   ],
   "mast": { "id": "MAST-KIT", "role": "Mast extension", "costPoints": 10, "extensionM": 6 }

@@ -1363,11 +1363,17 @@ body {
 .team-meter { height: 4px; background: var(--color-input); }
 .team-meter-fill { height: 100%; background: var(--color-accent); }
 .team-meter-fill.is-high { background: var(--color-danger); }
+.team-row.is-jamming { border-color: var(--color-warning); }
+.objective-list { display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: var(--space-2); }
+.objective-row { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-border); background: var(--color-panel-raised); font-size: 11px; }
+.objective-row.is-done { border-color: var(--color-accent); }
+.objective-title { color: var(--color-text); }
+.objective-status { font-family: var(--font-mono); color: var(--color-text-muted); margin: 2px 0; }
 .possible-list { display: flex; flex-direction: column; gap: 2px; max-height: 150px; overflow-y: auto; margin-bottom: var(--space-2); }
 .possible-signal { padding: 1px 6px; font-family: var(--font-mono); font-size: 10px; text-align: left; }
 .event-log { font-family: var(--font-mono); font-size: 10px; color: var(--color-text-muted); }
 .event-forced-relocation, .event-team-lost { color: var(--color-danger); }
-.event-emitter-relocated { color: var(--color-warning); }
+.event-emitter-relocated, .event-jam-start, .event-jam-effect { color: var(--color-warning); }
 
 /* --- Mission screens (brief, threat cards, debrief) ---------------------------- */
 .modal-overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(3, 5, 8, 0.72); }

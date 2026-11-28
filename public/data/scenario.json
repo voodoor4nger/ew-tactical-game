@@ -1,13 +1,13 @@
 {
   "version": 2,
   "mission": {
-    "budgetPoints": 100,
-    "maxTeams": 4,
+    "budgetPoints": 130,
+    "maxTeams": 5,
     "missionLengthS": 1200,
     "setupTimeS": 180,
     "externalNoise": "rural",
     "seed": null,
-    "briefing": "2nd Battalion attacks north across the river to seize OBJ FALCON on the far ridge. Your EW teams support the attack from the friendly side of the FLOT: find the enemy's command nets, datalinks and drone control link, fix them, and report each fix before the lead companies close on it. Stay hidden: every cue and report you transmit, and every minute on exposed high ground, helps the enemy find you.",
+    "briefing": "2nd Battalion attacks north across the river to seize OBJ FALCON on the far ridge. Your EW teams support the attack from the friendly side of the FLOT: find the enemy's command nets, datalinks and drone control link, fix them, and report each fix before the lead companies close on it. Then take away what the defence of the objective depends on: disrupt the command post datalink in front of OBJ FALCON and degrade the drone's control link. Stay hidden: every cue and report you transmit, and every minute on exposed high ground, helps the enemy find you.",
     "relocationChance": 0.5,
     "exposure": {
       "baseRatePerMin": 0.01,
@@ -15,7 +15,8 @@
       "transmitJump": 0.03,
       "threshold": 1,
       "penalty": "relocate",
-      "afterRelocation": 0.3
+      "afterRelocation": 0.3,
+      "jamRatePerMin": 0.15
     },
     "scoring": {
       "tightEllipseKm2": 2,
@@ -25,6 +26,16 @@
       "lostTeamPenalty": 20,
       "forcedRelocationPenalty": 5
     },
+    "objectives": [
+      { "emitterId": "E1", "task": "locate" },
+      { "emitterId": "E2", "task": "locate" },
+      { "emitterId": "E3", "task": "locate" },
+      { "emitterId": "E4", "task": "locate" },
+      { "emitterId": "E5", "task": "locate" },
+      { "emitterId": "E6", "task": "locate" },
+      { "emitterId": "E4", "task": "disrupt", "points": 30, "durationS": 180, "linkSnrDb": 45, "description": "the MAGPIE-3 command post datalink in front of OBJ FALCON" },
+      { "emitterId": "E6", "task": "degrade", "points": 20, "durationS": 120, "linkSnrDb": 40, "description": "the HERON-12 drone control link" }
+    ],
     "paths": [
       {
         "emitterId": "E6",
@@ -60,7 +71,7 @@
   },
   "name": "Ridgeline Watch",
   "defaultSeed": 1337,
-  "maxSensors": 4,
+  "maxSensors": 5,
   "miscLossDb": 0,
   "defaultThreatId": "MAGPIE-3",
   "emitters": [

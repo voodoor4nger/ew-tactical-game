@@ -5,7 +5,11 @@
  */
 import { Application } from 'pixi.js';
 import { loadGameData } from './data/loaders';
-import { loadClutter } from './data/missionData';
+import type { GameData } from './data/types';
+import { loadClutter, loadKit } from './data/missionData';
+import { kitSensorType } from './game/kit';
+import { DEFAULT_MISSION_SETTINGS } from './game/missionRuntime';
+import { addPlanPanel } from './game/planPanel';
 import { addMissionRuntime } from './game/missionRuntime';
 import { addTimeControls } from './game/timeControls';
 import { Camera } from './render/camera';
@@ -41,7 +45,10 @@ async function start(): Promise<void> {
   const statusBar = new StatusBar(requireElement('status-bar'));
   const inspectorElement = requireElement('inspector');
 
-  const [data, clutter] = await Promise.all([loadGameData(), loadClutter()]);
+  const [catalogue, clutter, kit] = await Promise.all([loadGameData(), loadClutter(), loadKit()]);
+  // The player's receivers come from the kit catalogue (kit.json takes over the role of sensors.json).
+  const data: GameData = { ...catalogue, sensors: kit.receivers.map(kitSensorType) };
+  const missionSettings = data.scenario.mission ?? DEFAULT_MISSION_SETTINGS;
   const terrain = generateTerrain(data.scenario.defaultSeed);
 
   const pixi = new Application();
@@ -68,8 +75,15 @@ async function start(): Promise<void> {
   });
 
   const state = new GameState({
+    // The player fields teams from the kit catalogue, within the scenario's budget.
     sensorTypes: data.sensors,
-    maxSensors: data.scenario.maxSensors,
+    maxSensors: missionSettings.maxTeams,
+    budget: {
+      points: missionSettings.budgetPoints,
+      costOf: (typeId) => kit.receivers.find((receiver) => receiver.id === typeId)?.costPoints ?? 0,
+      mastCostPoints: kit.mast.costPoints,
+      mastExtensionM: kit.mast.extensionM,
+    },
     mapWidthM: mapWidthM(terrain),
     mapHeightM: mapHeightM(terrain),
     threatTypes: data.threats,
@@ -98,18 +112,33 @@ async function start(): Promise<void> {
 
   // The mission clock and emitter behaviour, then the receiver display that runs on it.
   const mainElement = requireElement('main');
-  const mission = addMissionRuntime(context, clutter);
-  addTimeControls(mainElement, mission);
+  // In the mission game signals are found on the spectrum display, not revealed automatically.
+  state.setAutoDetectEnabled(false);
+  const mission = addMissionRuntime(context, clutter, kit);
+  addTimeControls(
+    mainElement,
+    mission,
+    () => state.sensorCount > 0,
+    (listener) => {
+      state.on('sensorAdded', listener);
+      state.on('sensorRemoved', listener);
+    },
+  );
   addSpectrumFeature(context, mission, mainElement);
 
   sidebar.setTitle('EW Tactical', data.scenario.name);
   addSensorFeature(context);
+  addPlanPanel(context, mission);
   addDetectionFeature(context);
   addLinkInspector(context);
   addThreatFeature(context);
   addSignalList(context, mission);
   addOverlayFeature(context);
   addMapSection(context);
+  // Planning aids (viewshed, coverage) are for the plan phase only.
+  mission.state.on('phaseChanged', (phase) => {
+    sidebar.getSection('overlay')?.setVisible(phase === 'plan');
+  });
   addTerrainSection(context);
   connectStatusBar(context);
 

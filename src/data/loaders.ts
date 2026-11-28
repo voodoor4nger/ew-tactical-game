@@ -35,6 +35,7 @@ import type {
   VegetationBand,
   VegetationClassEntry,
   VegetationTable,
+  MissionSettings,
 } from './types';
 
 /** The parsed but unchecked contents of the four catalogue files. */
@@ -127,7 +128,11 @@ const VEGETATION_BAND_KEYS = [
   'aMaxDb',
 ] as const satisfies readonly (keyof VegetationBand)[];
 
+const MISSION_KEYS = ['budgetPoints', 'maxTeams', 'missionLengthS', 'setupTimeS', 'externalNoise', 'seed'] as const;
+
 const SCENARIO_KEYS = [
+  'version',
+  'mission',
   'name',
   'defaultSeed',
   'maxSensors',
@@ -593,7 +598,41 @@ function parseEmitter(
   return { id, threatId, label, xM, yM, freqMhz, snap };
 }
 
+/** Highest scenario schema version this build reads. Version 1 has no `mission` block. */
+export const SCENARIO_SCHEMA_VERSION = 2;
+
+function parseMission(value: unknown): MissionSettings {
+  const node = openObject(SCENARIO_FILE, 'mission', value, MISSION_KEYS);
+  const externalNoise = readString(node, 'externalNoise');
+  if (externalNoise !== 'none' && externalNoise !== 'rural' && externalNoise !== 'quietRural') {
+    failField(node, 'externalNoise', `must be 'none', 'rural' or 'quietRural', got ${show(externalNoise)}`);
+  }
+  const seedValue = field(node, 'seed');
+  return {
+    budgetPoints: readInteger(node, 'budgetPoints', 1),
+    maxTeams: readInteger(node, 'maxTeams', 1),
+    missionLengthS: readPositive(node, 'missionLengthS'),
+    setupTimeS: readNonNegative(node, 'setupTimeS'),
+    externalNoise,
+    seed: seedValue === null ? null : readInteger(node, 'seed', 0, MAX_SEED),
+  };
+}
+
 function parseScenario(value: unknown, threats: readonly ThreatType[]): Scenario {
+  const parsed = parseScenarioCore(value, threats);
+  const node = openObject(SCENARIO_FILE, '', value, SCENARIO_KEYS);
+  const versionValue = field(node, 'version');
+  const version = versionValue === undefined ? 1 : readInteger(node, 'version', 1, SCENARIO_SCHEMA_VERSION);
+  const missionValue = field(node, 'mission');
+  if (version < 2) {
+    if (missionValue !== undefined) failField(node, 'mission', 'needs "version": 2');
+    return versionValue === undefined ? parsed : { version, ...parsed };
+  }
+  if (missionValue === undefined) failField(node, 'mission', 'is required from version 2 on');
+  return { version, mission: parseMission(missionValue), ...parsed };
+}
+
+function parseScenarioCore(value: unknown, threats: readonly ThreatType[]): Scenario {
   const node = openObject(SCENARIO_FILE, '', value, SCENARIO_KEYS);
   const name = readNonBlankString(node, 'name');
   const defaultSeed = readInteger(node, 'defaultSeed', 0, MAX_SEED);

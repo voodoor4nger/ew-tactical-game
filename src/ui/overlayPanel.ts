@@ -287,7 +287,7 @@ export function addOverlayFeature(context: AppContext): void {
     const request = {
       observerXM: sensor.xM,
       observerYM: sensor.yM,
-      observerAntennaHeightM: state.sensorTypeOf(sensor.id).antennaHeightM,
+      observerAntennaHeightM: state.sensorTypeOf(sensor.id).antennaHeightM + (sensor.mastExtensionM ?? 0),
       targetHeightM: state.targetHeightM,
     };
     const requestedSensorId = sensor.id;

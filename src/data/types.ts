@@ -384,7 +384,27 @@ export interface ScenarioEmitter {
   readonly snap: EmitterSnapRule;
 }
 
+/** Settings of the mission game (phase 2). */
+export interface MissionSettings {
+  /** Points the player may spend on kit. */
+  readonly budgetPoints: number;
+  /** Most teams the player may field. */
+  readonly maxTeams: number;
+  /** Mission length in simulation time (s). */
+  readonly missionLengthS: number;
+  /** Time a team needs after moving before its receiver works (s). */
+  readonly setupTimeS: number;
+  /** External noise environment of the area (ITU-R P.372). */
+  readonly externalNoise: ExternalNoiseEnvironment;
+  /** Seed of the mission's random behaviour; null derives it from the terrain seed. */
+  readonly seed: number | null;
+}
+
 export interface Scenario {
+  /** Schema version of scenario.json. Absent means version 1 (no mission block). */
+  readonly version?: number;
+  /** Mission game settings (schema version 2). Absent: defaults apply. */
+  readonly mission?: MissionSettings;
   readonly name: string;
   readonly defaultSeed: number;
   readonly maxSensors: number;
@@ -418,6 +438,8 @@ export interface PlacedSensor {
   yM: number;
   /** Boresight azimuth (deg clockwise from north). Only meaningful for directional sensors. */
   azimuthDeg: number;
+  /** Extra antenna height from a mast kit (m). Absent or 0: the type's own mast only. */
+  mastExtensionM?: number;
 }
 
 /** A scenario emitter resolved against the generated terrain (snap rule applied). */

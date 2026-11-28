@@ -1,4 +1,13 @@
 {
+  "version": 2,
+  "mission": {
+    "budgetPoints": 100,
+    "maxTeams": 4,
+    "missionLengthS": 1200,
+    "setupTimeS": 180,
+    "externalNoise": "rural",
+    "seed": null
+  },
   "name": "Ridgeline Watch",
   "defaultSeed": 1337,
   "maxSensors": 4,

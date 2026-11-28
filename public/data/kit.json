@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "note": "Fictional EW kit. A team is one receiver plus an optional mast extension.",
+  "receivers": [
+    {
+      "id": "SWEEP-W",
+      "role": "Wideband search receiver",
+      "costPoints": 20,
+      "freqMinMhz": 20,
+      "freqMaxMhz": 3000,
+      "ibwMhz": 40,
+      "rbwOptionsHz": [1000, 10000, 25000, 100000, 1000000],
+      "maxSweepRateMhzPerS": 2000,
+      "noiseFigureDb": 8,
+      "snrReqDb": 10,
+      "antennaHeightM": 3,
+      "antenna": { "kind": "omni", "gainDbi": 0 },
+      "df": { "kind": "none" }
+    },
+    {
+      "id": "SENTRY-D",
+      "role": "Directional receiver, manual direction finding",
+      "costPoints": 15,
+      "freqMinMhz": 20,
+      "freqMaxMhz": 3000,
+      "ibwMhz": 10,
+      "rbwOptionsHz": [1000, 10000, 25000, 100000, 1000000],
+      "maxSweepRateMhzPerS": 200,
+      "noiseFigureDb": 6,
+      "snrReqDb": 8,
+      "antennaHeightM": 3,
+      "antenna": { "kind": "directional", "gainDbi": 10, "beamwidthDeg": 30, "frontToBackDb": 20 },
+      "df": { "kind": "manual", "sigmaMinDeg": 8, "kDeg": 60 }
+    },
+    {
+      "id": "VECTOR-DF",
+      "role": "Interferometer direction finder",
+      "costPoints": 35,
+      "freqMinMhz": 20,
+      "freqMaxMhz": 1500,
+      "ibwMhz": 5,
+      "rbwOptionsHz": [1000, 10000, 25000, 100000],
+      "maxSweepRateMhzPerS": 100,
+      "noiseFigureDb": 7,
+      "snrReqDb": 8,
+      "antennaHeightM": 3,
+      "antenna": { "kind": "omni", "gainDbi": 2 },
+      "df": { "kind": "instantaneous", "sigmaMinDeg": 2, "kDeg": 30 }
+    }
+  ],
+  "mast": { "id": "MAST-KIT", "role": "Mast extension", "costPoints": 10, "extensionM": 6 }
+}

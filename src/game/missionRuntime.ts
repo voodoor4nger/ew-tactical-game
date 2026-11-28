@@ -4,7 +4,7 @@
  * whenever the scenario emitters change (start-up, terrain regeneration).
  */
 import { sensorStation } from '../data/stations';
-import type { ExternalNoiseEnvironment, PlacedSensor, Station } from '../data/types';
+import type { ExternalNoiseEnvironment, MissionSettings, PlacedSensor, Station } from '../data/types';
 import { Emitter as EventEmitter } from '../render/emitter';
 import type { Unsubscribe } from '../render/emitter';
 import { computeLink } from '../rf/linkBudget';
@@ -12,8 +12,21 @@ import type { ClutterFile } from '../sim/clutter';
 import { emitterPositionAt } from '../sim/emitters';
 import type { SimEmitter } from '../sim/emitters';
 import { DEFAULT_MISSION_LENGTH_S, LinkCache, SimEngine } from '../sim/engine';
+
+/** Mission settings used when scenario.json has no mission block (schema version 1). */
+export const DEFAULT_MISSION_SETTINGS: MissionSettings = {
+  budgetPoints: 100,
+  maxTeams: 4,
+  missionLengthS: DEFAULT_MISSION_LENGTH_S,
+  setupTimeS: 180,
+  externalNoise: 'rural',
+  seed: null,
+};
 import { buildMissionEmitters, defaultScenarioSeed } from '../sim/mission';
 import type { SpectrumSource } from '../spectrum/computeSpectrum';
+import type { ReceiverSpec } from '../spectrum/receiver';
+import { kitReceiverSpec } from './kit';
+import type { KitCatalogue, KitReceiver } from './kit';
 import type { AppContext } from '../ui/appContext';
 import { MissionState } from './missionState';
 
@@ -28,16 +41,41 @@ export interface MissionRuntime {
   readonly emitters: readonly SimEmitter[];
   readonly scenarioSeed: number;
   readonly externalNoise: ExternalNoiseEnvironment;
+  readonly settings: MissionSettings;
+  readonly kit: KitCatalogue;
   readonly linkCache: LinkCache;
+  /** The kit receiver a placed sensor (team) carries. */
+  kitFor(sensor: Readonly<PlacedSensor>): KitReceiver;
+  /** Its receiver model for the spectrum display. */
+  receiverFor(sensor: Readonly<PlacedSensor>): ReceiverSpec;
+  /** Leaves planning: locks placement, hides the planning overlays and starts the clock at 1x. */
+  startMission(): boolean;
+  /** Back to planning: stops and resets the clock and everything built up during the mission. */
+  backToPlan(): void;
   /** What a receiver at the placed sensor hears from every emitter right now (received power per emitter). */
   sourcesFor(sensor: Readonly<PlacedSensor>): SpectrumSource[];
   /** Fires after the emitters were rebuilt and the clock reset. */
   onRebuilt(listener: () => void): Unsubscribe;
 }
 
-export function addMissionRuntime(context: AppContext, clutter: ClutterFile): MissionRuntime {
+export function addMissionRuntime(context: AppContext, clutter: ClutterFile, kit: KitCatalogue): MissionRuntime {
   const { state, data } = context;
-  const engine = new SimEngine(DEFAULT_MISSION_LENGTH_S);
+  const settings = data.scenario.mission ?? DEFAULT_MISSION_SETTINGS;
+  const engine = new SimEngine(settings.missionLengthS);
+  const receiverSpecs = new Map<string, ReceiverSpec>();
+  const kitFor = (sensor: Readonly<PlacedSensor>): KitReceiver => {
+    const receiver = kit.receivers.find((candidate) => candidate.id === sensor.typeId);
+    if (receiver === undefined) throw new Error(`No kit receiver "${sensor.typeId}" for ${sensor.id}`);
+    return receiver;
+  };
+  const receiverFor = (sensor: Readonly<PlacedSensor>): ReceiverSpec => {
+    let spec = receiverSpecs.get(sensor.typeId);
+    if (spec === undefined) {
+      spec = kitReceiverSpec(kitFor(sensor));
+      receiverSpecs.set(sensor.typeId, spec);
+    }
+    return spec;
+  };
   const linkCache = new LinkCache();
   const missionState = new MissionState();
   const rebuilt = new EventEmitter<void>();
@@ -46,11 +84,13 @@ export function addMissionRuntime(context: AppContext, clutter: ClutterFile): Mi
   let scenarioSeed = 0;
 
   const rebuild = (): void => {
-    scenarioSeed = defaultScenarioSeed(context.terrain.seed);
+    scenarioSeed = settings.seed ?? defaultScenarioSeed(context.terrain.seed);
     emitters = buildMissionEmitters(state.emitters, data.threats, clutter.emitters, scenarioSeed, engine.missionLengthS);
     linkCache.clear();
     engine.reset();
     missionState.reset();
+    missionState.setPhase('plan');
+    state.setPlacementLocked(false);
     rebuilt.emit();
   };
 
@@ -111,12 +151,26 @@ export function addMissionRuntime(context: AppContext, clutter: ClutterFile): Mi
     get scenarioSeed() {
       return scenarioSeed;
     },
-    externalNoise: 'rural',
+    externalNoise: settings.externalNoise,
+    settings,
+    kit,
     linkCache,
+    kitFor,
+    receiverFor,
+    startMission: () => {
+      if (missionState.phase !== 'plan' || state.sensorCount === 0) return false;
+      state.setOverlayMode('none');
+      state.setPlacementLocked(true);
+      missionState.setPhase('execute');
+      engine.speed = 1;
+      return true;
+    },
+    backToPlan: rebuild,
     sourcesFor,
     onRebuilt: (listener) => rebuilt.on(listener),
   };
   context.addDebugProbe('mission', () => ({
+    phase: missionState.phase,
     timeS: engine.timeS,
     tickIndex: engine.tickIndex,
     speed: engine.speed,

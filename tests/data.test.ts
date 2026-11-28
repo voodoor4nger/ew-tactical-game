@@ -941,7 +941,7 @@ describe('validateGameData', () => {
     [
       'an unknown scenario field',
       set(['scenario', 'seed'], 7),
-      'scenario.json: seed is not a known field (known fields: name, defaultSeed, maxSensors, miscLossDb, defaultThreatId, emitters)',
+      'scenario.json: seed is not a known field (known fields: version, mission, name, defaultSeed, maxSensors, miscLossDb, defaultThreatId, emitters)',
     ],
   ];
 

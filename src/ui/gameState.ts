@@ -46,7 +46,7 @@ export const MIN_TARGET_HEIGHT_M = 0;
 export const MAX_TARGET_HEIGHT_M = 500;
 
 /** What changed on a sensor that stays placed. */
-export type SensorChangeKind = 'move' | 'rotate';
+export type SensorChangeKind = 'move' | 'rotate' | 'kit';
 
 export interface SensorChange {
   readonly sensor: Readonly<PlacedSensor>;
@@ -90,6 +90,10 @@ export interface GameStateEvents {
   groundTruthChanged: boolean;
   /** Id of the selected emitter, or null. */
   emitterSelectionChanged: string | null;
+  /** Placement was locked (true: the mission is running) or unlocked. */
+  placementLockChanged: boolean;
+  /** Automatic detection (emitters appear when Pd > 0.5) was switched on or off. */
+  autoDetectChanged: boolean;
 }
 
 export type GameStateEventName = keyof GameStateEvents;
@@ -108,6 +112,18 @@ export interface GameStateOptions {
    * for an id that is not in the catalogue): the first threat.
    */
   readonly defaultThreatId?: string;
+  /** Kit budget. Default: none (placement is limited by `maxSensors` only). */
+  readonly budget?: SensorBudget;
+}
+
+/** The point budget that limits what the player can field. */
+export interface SensorBudget {
+  readonly points: number;
+  /** Cost of a sensor of a type, without mast. */
+  costOf(typeId: string): number;
+  readonly mastCostPoints: number;
+  /** Antenna height a mast kit adds (m). */
+  readonly mastExtensionM: number;
 }
 
 /** Normalises an angle to [0, 360). Non-finite input gives 0. */
@@ -151,6 +167,9 @@ export class GameState {
   private detectionState: DetectionState = { pairs: [], emitters: [] };
   private groundTruth = false;
   private selectedEmitterIdValue: string | null = null;
+  private readonly budget: SensorBudget | null;
+  private locked = false;
+  private autoDetect = true;
   private mapWidth: number;
   private mapHeight: number;
 
@@ -168,12 +187,15 @@ export class GameState {
     detectionsChanged: new EventEmitter(),
     groundTruthChanged: new EventEmitter(),
     emitterSelectionChanged: new EventEmitter(),
+    placementLockChanged: new EventEmitter(),
+    autoDetectChanged: new EventEmitter(),
   };
   private readonly anyChange = new EventEmitter<GameStateEventName>();
 
   constructor(options: GameStateOptions) {
     for (const sensorType of options.sensorTypes) this.sensorTypesById.set(sensorType.id, sensorType);
     this.maxSensors = Math.max(0, Math.floor(options.maxSensors));
+    this.budget = options.budget ?? null;
     this.mapWidth = options.mapWidthM;
     this.mapHeight = options.mapHeightM;
     this.threatTypes = options.threatTypes ?? [];
@@ -199,6 +221,16 @@ export class GameState {
   // Read access
   // -------------------------------------------------------------------------
 
+  /** The sensor types that can be placed, in catalogue order. */
+  get sensorTypes(): readonly SensorType[] {
+    return [...this.sensorTypesById.values()];
+  }
+
+  /** Cost in points of a sensor type without mast (0 without a budget). */
+  costOf(typeId: string): number {
+    return this.budget === null ? 0 : this.budget.costOf(typeId);
+  }
+
   /** The placed sensors, ordered S1, S2, ... The array and its objects are live: do not mutate them. */
   get sensors(): readonly Readonly<PlacedSensor>[] {
     return this.placed;
@@ -208,9 +240,48 @@ export class GameState {
     return this.placed.length;
   }
 
-  /** True when another sensor can be placed. */
+  /** True when another sensor can be placed (count limit and placement lock; see `canAfford` for the budget). */
   get canAddSensor(): boolean {
-    return this.placed.length < this.maxSensors;
+    return !this.locked && this.placed.length < this.maxSensors;
+  }
+
+  /** Budget in points, or null when there is none. */
+  get budgetPoints(): number | null {
+    return this.budget === null ? null : this.budget.points;
+  }
+
+  /** Points spent on the placed sensors and their masts (0 without a budget). */
+  get spentPoints(): number {
+    if (this.budget === null) return 0;
+    let spent = 0;
+    for (const sensor of this.placed) {
+      spent += this.budget.costOf(sensor.typeId) + (this.hasMast(sensor) ? this.budget.mastCostPoints : 0);
+    }
+    return spent;
+  }
+
+  /** Points left (Infinity without a budget). */
+  get remainingPoints(): number {
+    return this.budget === null ? Infinity : this.budget.points - this.spentPoints;
+  }
+
+  /** True when one more sensor of the type fits the budget. */
+  canAfford(typeId: string): boolean {
+    return this.budget === null || this.budget.costOf(typeId) <= this.remainingPoints;
+  }
+
+  hasMast(sensor: Readonly<PlacedSensor>): boolean {
+    return (sensor.mastExtensionM ?? 0) > 0;
+  }
+
+  /** True while placement is locked: sensors cannot be added, moved by hand, removed or re-equipped. */
+  get placementLocked(): boolean {
+    return this.locked;
+  }
+
+  /** True while emitters appear automatically when a sensor's Pd exceeds 0.5 (sandbox behaviour). */
+  get autoDetectEnabled(): boolean {
+    return this.autoDetect;
   }
 
   get selectedSensorId(): string | null {
@@ -334,7 +405,7 @@ export class GameState {
    */
   isEmitterVisible(emitterId: string): boolean {
     if (this.getEmitter(emitterId) === undefined) return false;
-    return this.groundTruth || this.emitterDetection(emitterId)?.detected === true;
+    return this.groundTruth || (this.autoDetect && this.emitterDetection(emitterId)?.detected === true);
   }
 
   /** Catalogue entry of a sensor type id. */
@@ -361,7 +432,7 @@ export class GameState {
    * the selection.
    */
   addSensor(typeId: string, xM: number, yM: number, azimuthDeg = 0): Readonly<PlacedSensor> | null {
-    if (!this.canAddSensor || !this.sensorTypesById.has(typeId)) return null;
+    if (!this.canAddSensor || !this.sensorTypesById.has(typeId) || !this.canAfford(typeId)) return null;
     let number = 1;
     while (this.placed.some((sensor) => sensorNumber(sensor.id) === number)) number += 1;
     const sensor: PlacedSensor = {
@@ -394,6 +465,12 @@ export class GameState {
 
   /** Moves a sensor to (xM, yM), clamped to the map. Returns false for an unknown id. */
   moveSensor(id: string, xM: number, yM: number): boolean {
+    if (this.locked) return false;
+    return this.relocateSensor(id, xM, yM);
+  }
+
+  /** Moves a sensor regardless of the placement lock (a team relocating during the mission). */
+  relocateSensor(id: string, xM: number, yM: number): boolean {
     const sensor = this.findMutable(id);
     if (sensor === undefined) return false;
     const clampedXM = this.clampXM(xM);
@@ -417,7 +494,8 @@ export class GameState {
   }
 
   /** Removes a sensor; clears the selection if it was selected. Returns false for an unknown id. */
-  removeSensor(id: string): boolean {
+  removeSensor(id: string, force = false): boolean {
+    if (this.locked && !force) return false;
     const index = this.placed.findIndex((sensor) => sensor.id === id);
     if (index < 0) return false;
     const [removed] = this.placed.splice(index, 1);
@@ -426,6 +504,37 @@ export class GameState {
     this.emit('sensorRemoved', removed);
     if (wasSelected) this.emit('selectionChanged', null);
     return true;
+  }
+
+  /**
+   * Adds or removes the mast kit of a sensor. Returns false (unchanged) for an unknown
+   * id, without a budget definition, while placement is locked, or when it does not fit the budget.
+   */
+  setMast(id: string, hasMast: boolean): boolean {
+    const sensor = this.findMutable(id);
+    if (sensor === undefined || this.budget === null || this.locked) return false;
+    if (this.hasMast(sensor) === hasMast) return true;
+    if (hasMast && this.budget.mastCostPoints > this.remainingPoints) return false;
+    sensor.mastExtensionM = hasMast ? this.budget.mastExtensionM : 0;
+    this.emit('sensorChanged', { sensor, change: 'kit' });
+    return true;
+  }
+
+  /** Locks or unlocks placement (locked while the mission runs). Disarms any armed type when locking. */
+  setPlacementLocked(locked: boolean): void {
+    if (locked === this.locked) return;
+    if (locked) this.disarmPlacement();
+    this.locked = locked;
+    this.emit('placementLockChanged', locked);
+  }
+
+  /** Switches automatic detection on or off. Off: emitters show only with the ground-truth toggle. */
+  setAutoDetectEnabled(enabled: boolean): void {
+    if (enabled === this.autoDetect) return;
+    this.autoDetect = enabled;
+    const dropped = this.dropHiddenEmitterSelection();
+    this.emit('autoDetectChanged', enabled);
+    if (dropped) this.emit('emitterSelectionChanged', null);
   }
 
   /** Selects a placed sensor, or clears the selection with null. Returns false for an unknown id. */
@@ -443,7 +552,7 @@ export class GameState {
 
   /** Arms a sensor type for placement. Returns false (unchanged) for an unknown type or at the maximum. */
   armPlacement(typeId: string): boolean {
-    if (!this.sensorTypesById.has(typeId) || !this.canAddSensor) return false;
+    if (!this.sensorTypesById.has(typeId) || !this.canAddSensor || !this.canAfford(typeId)) return false;
     if (this.armedType === typeId) return true;
     this.armedType = typeId;
     this.emit('armedTypeChanged', typeId);

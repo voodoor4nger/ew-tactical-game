@@ -4,6 +4,8 @@
  */
 import { validateClutter } from '../sim/clutter';
 import type { ClutterFile } from '../sim/clutter';
+import { validateKit } from '../game/kit';
+import type { KitCatalogue } from '../game/kit';
 
 async function fetchJson(fileName: string, baseUrl: string): Promise<unknown> {
   const base = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
@@ -18,4 +20,8 @@ async function fetchJson(fileName: string, baseUrl: string): Promise<unknown> {
 
 export async function loadClutter(baseUrl: string = import.meta.env.BASE_URL): Promise<ClutterFile> {
   return validateClutter(await fetchJson('clutter.json', baseUrl));
+}
+
+export async function loadKit(baseUrl: string = import.meta.env.BASE_URL): Promise<KitCatalogue> {
+  return validateKit(await fetchJson('kit.json', baseUrl));
 }

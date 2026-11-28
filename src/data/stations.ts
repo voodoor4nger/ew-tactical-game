@@ -61,7 +61,7 @@ export function sensorStation(sensorType: SensorType, sensor: PlacedSensor): Sta
   return {
     xM: sensor.xM,
     yM: sensor.yM,
-    antennaHeightM: sensorType.antennaHeightM,
+    antennaHeightM: sensorType.antennaHeightM + (sensor.mastExtensionM ?? 0),
     antenna: sensorType.antenna,
     azimuthDeg: sensor.azimuthDeg,
     noiseFigureDb: sensorType.noiseFigureDb,

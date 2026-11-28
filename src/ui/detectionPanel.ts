@@ -286,6 +286,14 @@ export function addDetectionFeature(context: AppContext): void {
     groundTruth.value = enabled;
     render();
   });
+  // Without automatic detection (the mission game) the list has nothing to show:
+  // signals are found on the spectrum display instead.
+  const applyAutoDetect = (): void => {
+    section.setVisible(state.autoDetectEnabled);
+    render();
+  };
+  state.on('autoDetectChanged', applyAutoDetect);
+  section.setVisible(state.autoDetectEnabled);
   state.on('emitterSelectionChanged', renderSelection);
   state.on('selectionChanged', renderInspectedLink);
 

@@ -119,13 +119,13 @@ function addSensorInput(context: AppContext): void {
 
 /** Adds the "Sensors" sidebar section. */
 function addSensorSection(context: AppContext): void {
-  const { state, data } = context;
+  const { state } = context;
   const section = context.sidebar.addSection('sensors', 'Sensors');
 
   // --- place buttons --------------------------------------------------------
   const placeRow = section.addElement(create('div', 'sensor-place-row'));
   const placeButtons = new Map<string, HTMLButtonElement>();
-  for (const sensorType of data.sensors) {
+  for (const sensorType of state.sensorTypes) {
     const button = create('button', 'btn sensor-place-btn');
     button.type = 'button';
     button.id = `place-${sensorType.id}`;
@@ -133,7 +133,11 @@ function addSensorSection(context: AppContext): void {
     button.title = `${sensorType.description}: click, then click the map to place it`;
     button.append(
       create('span', 'sensor-place-name', sensorType.id),
-      create('span', 'sensor-place-kind', antennaSummary(sensorType)),
+      create(
+        'span',
+        'sensor-place-kind',
+        state.budgetPoints === null ? antennaSummary(sensorType) : `${antennaSummary(sensorType)} · ${state.costOf(sensorType.id)} pts`,
+      ),
     );
     button.addEventListener('click', () => state.toggleArmed(sensorType.id));
     placeButtons.set(sensorType.id, button);
@@ -158,10 +162,11 @@ function addSensorSection(context: AppContext): void {
       const armed = typeId === armedTypeId;
       button.classList.toggle('is-armed', armed);
       button.setAttribute('aria-pressed', armed ? 'true' : 'false');
-      button.disabled = !state.canAddSensor;
+      button.disabled = !state.canAddSensor || !state.canAfford(typeId);
     }
     count.textContent = `${state.sensorCount} / ${state.maxSensors}`;
     if (armedTypeId !== null) hint.textContent = `Click the map to place ${armedTypeId} (Esc cancels)`;
+    else if (state.placementLocked) hint.textContent = 'Mission running: teams are in place';
     else if (!state.canAddSensor) hint.textContent = 'Maximum number of sensors placed';
     else hint.textContent = 'Choose a type, then click the map';
     hint.classList.toggle('is-armed', armedTypeId !== null);
@@ -256,6 +261,10 @@ function addSensorSection(context: AppContext): void {
     if (detail) fillDetail(detail, sensor);
   });
   state.on('armedTypeChanged', renderButtons);
+  state.on('placementLockChanged', renderButtons);
+  state.on('sensorChanged', ({ change }) => {
+    if (change === 'kit') renderButtons();
+  });
   // Ground elevations change with the terrain.
   context.onTerrainChanged(renderDetails);
 

@@ -8,7 +8,11 @@ import type { Unsubscribe } from '../render/emitter';
 import { trackFromTag } from '../spectrum/tracks';
 import type { SignalTrack, TagRequest, TrackIdentity } from '../spectrum/tracks';
 
+/** Where the player is in a mission. Brief and debrief join in a later milestone. */
+export type MissionPhase = 'plan' | 'execute';
+
 export interface MissionStateEvents {
+  phaseChanged: MissionPhase;
   /** The list of tracks changed (added, removed, identified, seen again). */
   tracksChanged: readonly SignalTrack[];
   /** Id of the selected track, or null. */
@@ -23,13 +27,26 @@ export class MissionState {
   private trackList: SignalTrack[] = [];
   private selectedId: string | null = null;
   private nextTrackNumber = 1;
+  private currentPhase: MissionPhase = 'plan';
   private readonly events: EmitterMap = {
+    phaseChanged: new EventEmitter<MissionPhase>(),
     tracksChanged: new EventEmitter<readonly SignalTrack[]>(),
     trackSelectionChanged: new EventEmitter<string | null>(),
   };
 
   on<K extends MissionStateEventName>(event: K, listener: (payload: MissionStateEvents[K]) => void): Unsubscribe {
     return this.events[event].on(listener);
+  }
+
+  get phase(): MissionPhase {
+    return this.currentPhase;
+  }
+
+  setPhase(phase: MissionPhase): boolean {
+    if (phase === this.currentPhase) return false;
+    this.currentPhase = phase;
+    this.events.phaseChanged.emit(phase);
+    return true;
   }
 
   get tracks(): readonly SignalTrack[] {

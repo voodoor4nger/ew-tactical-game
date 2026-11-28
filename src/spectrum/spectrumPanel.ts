@@ -2,13 +2,13 @@
  * Spectrum panel: the spectrum trace and waterfall of the selected sensor's
  * receiver, with tuning controls and a marker. Docked under the map.
  */
-import type { PlacedSensor, SensorType } from '../data/types';
+import type { PlacedSensor } from '../data/types';
 import type { MissionRuntime } from '../game/missionRuntime';
 import { streamSeed } from '../sim/random';
 import type { AppContext } from '../ui/appContext';
 import { binFrequencyMhz, computeSpectrumTick } from './computeSpectrum';
 import { SPAN_PRESETS_MHZ, SPECTRUM_BIN_COUNT, clampTuning, sweepPlan } from './receiver';
-import type { DfCapability, ReceiverSpec, ReceiverTuning } from './receiver';
+import type { ReceiverSpec, ReceiverTuning } from './receiver';
 import { isTrackActive, traceMedianDbm, trackBinRange } from './tracks';
 import {
   TICKS_PER_WATERFALL_ROW,
@@ -20,28 +20,6 @@ import {
 import type { TraceStyle } from './waterfall';
 
 const RBW_OPTIONS_HZ: readonly number[] = [1000, 10_000, 25_000, 100_000, 1_000_000];
-
-/** Receiver characteristics by sensor type until the kit catalogue replaces this (milestone 4). */
-const RECEIVER_TRAITS: Readonly<Record<string, { ibwMhz: number; sweepMhzPerS: number; df: DfCapability }>> = {
-  'SENTRY-O': { ibwMhz: 40, sweepMhzPerS: 2000, df: 'none' },
-  'SENTRY-D': { ibwMhz: 10, sweepMhzPerS: 200, df: 'manual' },
-};
-
-export function receiverForSensorType(sensorType: SensorType): ReceiverSpec {
-  const traits = RECEIVER_TRAITS[sensorType.id] ?? { ibwMhz: 20, sweepMhzPerS: 500, df: 'none' as DfCapability };
-  return {
-    id: sensorType.id,
-    freqMinMhz: sensorType.freqMinMhz,
-    freqMaxMhz: sensorType.freqMaxMhz,
-    ibwMhz: traits.ibwMhz,
-    rbwOptionsHz: RBW_OPTIONS_HZ,
-    noiseFigureDb: sensorType.noiseFigureDb,
-    snrReqDb: sensorType.snrReqDb,
-    maxSweepRateMhzPerS: traits.sweepMhzPerS,
-    df: traits.df,
-    antenna: sensorType.antenna,
-  };
-}
 
 const DEFAULT_TUNING = { centerMhz: 59, spanMhz: 58, rbwHz: 25_000 };
 const DEFAULT_REF_LEVEL_DBM = -40;
@@ -260,7 +238,13 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
       receiverNote.textContent = '';
       return;
     }
-    receiver = receiverForSensorType(state.sensorTypeOf(sensor.id));
+    receiver = runtime.receiverFor(sensor);
+    rbwSelect.replaceChildren();
+    for (const rbwHz of receiver.rbwOptionsHz) {
+      const option = make('option', '', formatRbw(rbwHz));
+      option.value = String(rbwHz);
+      rbwSelect.append(option);
+    }
     tuning = clampTuning(receiver, {
       ...(tunings.get(sensor.id) ?? DEFAULT_TUNING),
       sweepStartMs: engine.timeMs,
@@ -427,6 +411,13 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
   runtime.state.on('tracksChanged', () => {
     dirty = true;
   });
+
+  // The receivers only run during the mission; planning has no clock.
+  const applyPhase = (): void => {
+    dock.hidden = runtime.state.phase !== 'execute';
+  };
+  runtime.state.on('phaseChanged', applyPhase);
+  applyPhase();
 
   state.on('selectionChanged', selectSensor);
   state.on('sensorRemoved', (removed) => {

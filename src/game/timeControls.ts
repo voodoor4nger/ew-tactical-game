@@ -11,7 +11,12 @@ export function formatMissionClock(timeS: number): string {
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
-export function addTimeControls(mainElement: HTMLElement, runtime: MissionRuntime): HTMLElement {
+export function addTimeControls(
+  mainElement: HTMLElement,
+  runtime: MissionRuntime,
+  canStart: () => boolean,
+  onPlanChanged: (listener: () => void) => void,
+): HTMLElement {
   const bar = document.createElement('header');
   bar.id = 'top-bar';
 
@@ -30,7 +35,15 @@ export function addTimeControls(mainElement: HTMLElement, runtime: MissionRuntim
   const speedButtons = new Map<SimSpeed, HTMLButtonElement>();
   const refresh = (): void => {
     clock.textContent = formatMissionClock(runtime.engine.timeS);
-    for (const [speed, button] of speedButtons) button.classList.toggle('is-active', runtime.engine.speed === speed);
+    const executing = runtime.state.phase === 'execute';
+    for (const [speed, button] of speedButtons) {
+      button.classList.toggle('is-active', executing && runtime.engine.speed === speed);
+      button.disabled = !executing;
+    }
+    phase.textContent = executing ? (runtime.engine.finished ? 'Mission over' : 'Execute') : 'Plan';
+    phase.classList.toggle('is-execute', executing);
+    action.textContent = executing ? 'Back to planning' : 'Start mission';
+    action.disabled = !executing && !canStart();
   };
   for (const speed of SIM_SPEEDS) {
     const button = document.createElement('button');
@@ -46,10 +59,24 @@ export function addTimeControls(mainElement: HTMLElement, runtime: MissionRuntim
     buttons.append(button);
   }
 
-  bar.append(title, clock, length, buttons);
+  const phase = document.createElement('span');
+  phase.id = 'mission-phase';
+  phase.className = 'top-bar-phase';
+  const action = document.createElement('button');
+  action.type = 'button';
+  action.id = 'mission-action';
+  action.className = 'btn btn-primary top-bar-action';
+  action.addEventListener('click', () => {
+    if (runtime.state.phase === 'plan') runtime.startMission();
+    else runtime.backToPlan();
+    refresh();
+  });
+  bar.append(phase, title, clock, length, action, buttons);
   mainElement.prepend(bar);
   runtime.engine.onTick(refresh);
   runtime.onRebuilt(refresh);
+  runtime.state.on('phaseChanged', refresh);
+  onPlanChanged(refresh);
   refresh();
   return bar;
 }

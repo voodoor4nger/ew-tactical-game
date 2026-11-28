@@ -5,10 +5,14 @@
  */
 import { Application } from 'pixi.js';
 import { loadGameData } from './data/loaders';
+import { loadClutter } from './data/missionData';
+import { addMissionRuntime } from './game/missionRuntime';
+import { addTimeControls } from './game/timeControls';
 import { Camera } from './render/camera';
 import { MapLayer } from './render/mapLayer';
 import { createScene } from './render/scene';
 import { SimClient } from './sim/client';
+import { addSpectrumFeature } from './spectrum/spectrumPanel';
 import { generateTerrain } from './terrain/generate';
 import { mapHeightM, mapWidthM } from './terrain/sample';
 import { createAppContext, installDebugHandle } from './ui/appContext';
@@ -36,7 +40,7 @@ async function start(): Promise<void> {
   const statusBar = new StatusBar(requireElement('status-bar'));
   const inspectorElement = requireElement('inspector');
 
-  const data = await loadGameData();
+  const [data, clutter] = await Promise.all([loadGameData(), loadClutter()]);
   const terrain = generateTerrain(data.scenario.defaultSeed);
 
   const pixi = new Application();
@@ -90,6 +94,12 @@ async function start(): Promise<void> {
   // Next in line: the scenario emitters and the detections are in the state before
   // any feature's own terrain listener runs.
   addDetectionController(context);
+
+  // The mission clock and emitter behaviour, then the receiver display that runs on it.
+  const mainElement = requireElement('main');
+  const mission = addMissionRuntime(context, clutter);
+  addTimeControls(mainElement, mission);
+  addSpectrumFeature(context, mission, mainElement);
 
   sidebar.setTitle('EW Tactical', data.scenario.name);
   addSensorFeature(context);

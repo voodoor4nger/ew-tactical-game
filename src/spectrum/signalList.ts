@@ -119,7 +119,8 @@ export function addSignalList(context: AppContext, runtime: MissionRuntime): voi
         nominate.textContent = 'Nominate fix';
         nominate.addEventListener('click', (event) => {
           event.stopPropagation();
-          runtime.state.nominateFix(track.id, runtime.engine.timeS);
+          // The report is transmitted by the team whose receiver the player is operating.
+          runtime.sim.nominateFix(track.id, context.state.selectedSensorId);
         });
         root.append(head, detail, fix, nominate);
         root.addEventListener('click', () => {

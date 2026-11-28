@@ -1,0 +1,222 @@
+/**
+ * Teams section of the sidebar during the mission: each team's status, exposure
+ * meter and task, cueing, the possible signals flagged by scanning teams, and the
+ * latest mission events.
+ */
+import type { PlacedSensor } from '../data/types';
+import type { AppContext } from '../ui/appContext';
+import type { MissionRuntime } from './missionRuntime';
+import type { TeamTask } from './tasks';
+import { teamStatusText } from './teams';
+import { formatMissionClock } from './timeControls';
+
+/** Bands a team can be told to scan, limited later to what its receiver covers. */
+export const SCAN_BANDS: ReadonlyArray<{ id: string; label: string; minMhz: number; maxMhz: number }> = [
+  { id: 'vhf', label: 'Scan VHF 30-88', minMhz: 30, maxMhz: 88 },
+  { id: 'vhf-high', label: 'Scan 88-225', minMhz: 88, maxMhz: 225 },
+  { id: 'uhf', label: 'Scan UHF 225-450', minMhz: 225, maxMhz: 450 },
+  { id: 'l-band', label: 'Scan L 1000-1500', minMhz: 1000, maxMhz: 1500 },
+];
+
+/** Short text of a task for the team row. */
+export function taskText(task: TeamTask): string {
+  switch (task.kind) {
+    case 'scan':
+      return `scanning ${task.minMhz}-${task.maxMhz} MHz`;
+    case 'watch':
+      return `watching ${task.trackId}`;
+    case 'move':
+      return `moving to ${Math.round(task.toXM)}, ${Math.round(task.toYM)}`;
+    default:
+      return 'idle (operated by hand)';
+  }
+}
+
+export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void {
+  const { state } = context;
+  const sim = runtime.sim;
+  const section = context.sidebar.addSection('teams', 'Teams and tasks', 'signals');
+  const list = document.createElement('div');
+  list.className = 'team-list';
+  list.id = 'team-list';
+  section.addElement(list);
+  const cueButton = section.addButton({
+    id: 'cue-button',
+    label: 'Cue other DF teams onto the selected track',
+    onClick: () => {
+      const from = state.selectedSensorId;
+      const track = runtime.state.selectedTrack;
+      if (from === null || track === null) return;
+      const others = state.sensors.filter((sensor) => sensor.id !== from && sim.receiverFor(sensor).df !== 'none').map((sensor) => sensor.id);
+      sim.sendCue(from, track.id, others);
+    },
+  });
+  const cueNote = section.addNote('');
+  const possibleTitle = section.addNote('Possible signals (from scanning teams):');
+  const possibleList = document.createElement('div');
+  possibleList.className = 'possible-list';
+  possibleList.id = 'possible-list';
+  section.addElement(possibleList);
+  const eventLog = document.createElement('div');
+  eventLog.className = 'event-log';
+  eventLog.id = 'event-log';
+  section.addElement(eventLog);
+
+  /** Team waiting for a map click to set its move target. */
+  let moveArmedFor: string | null = null;
+
+  const taskOptions = (sensor: Readonly<PlacedSensor>): Array<{ value: string; label: string }> => {
+    const receiver = sim.receiverFor(sensor);
+    const options = [{ value: 'idle', label: 'Idle (by hand)' }];
+    for (const band of SCAN_BANDS) {
+      if (band.minMhz >= receiver.freqMinMhz && band.maxMhz <= receiver.freqMaxMhz) options.push({ value: `scan:${band.id}`, label: band.label });
+    }
+    if (receiver.df !== 'none') options.push({ value: 'watch', label: 'Watch selected track' });
+    options.push({ value: 'move', label: 'Move (then click the map)' });
+    return options;
+  };
+
+  const currentValue = (task: TeamTask): string => {
+    if (task.kind === 'scan') return `scan:${SCAN_BANDS.find((band) => band.minMhz === task.minMhz && band.maxMhz === task.maxMhz)?.id ?? ''}`;
+    return task.kind;
+  };
+
+  const rows = new Map<string, { root: HTMLElement; status: HTMLElement; meter: HTMLElement; select: HTMLSelectElement }>();
+
+  const render = (): void => {
+    const executing = runtime.state.phase === 'execute';
+    section.setVisible(executing);
+    if (!executing) return;
+    const timeS = runtime.engine.timeS;
+    for (const [id, row] of rows) {
+      if (state.getSensor(id) === undefined) {
+        row.root.remove();
+        rows.delete(id);
+      }
+    }
+    for (const sensor of state.sensors) {
+      const team = sim.team(sensor.id);
+      let row = rows.get(sensor.id);
+      if (row === undefined) {
+        const root = document.createElement('div');
+        root.className = 'team-row';
+        root.dataset.teamId = sensor.id;
+        const head = document.createElement('div');
+        head.className = 'team-row-head';
+        const name = document.createElement('span');
+        name.className = 'team-row-id';
+        name.textContent = `${sensor.id} ${sensor.typeId}`;
+        const select = document.createElement('select');
+        select.className = 'control-input';
+        for (const option of taskOptions(sensor)) {
+          const element = document.createElement('option');
+          element.value = option.value;
+          element.textContent = option.label;
+          select.append(element);
+        }
+        select.addEventListener('change', () => {
+          const value = select.value;
+          moveArmedFor = null;
+          if (value === 'idle') sim.setTask(sensor.id, { kind: 'idle' });
+          else if (value === 'watch') {
+            const track = runtime.state.selectedTrack;
+            if (track === null || !sim.setTask(sensor.id, { kind: 'watch', trackId: track.id })) cueNote.textContent = 'Select a track in the Signals list first.';
+          } else if (value === 'move') {
+            moveArmedFor = sensor.id;
+            cueNote.textContent = `Click the map to send ${sensor.id} there.`;
+          } else if (value.startsWith('scan:')) {
+            const band = SCAN_BANDS.find((candidate) => candidate.id === value.slice(5));
+            if (band !== undefined) sim.setTask(sensor.id, { kind: 'scan', minMhz: band.minMhz, maxMhz: band.maxMhz });
+          }
+          render();
+        });
+        head.append(name, select);
+        const status = document.createElement('div');
+        status.className = 'team-row-status';
+        const meterTrack = document.createElement('div');
+        meterTrack.className = 'team-meter';
+        meterTrack.title = 'Exposure: the enemy reacts when it is full';
+        const meter = document.createElement('div');
+        meter.className = 'team-meter-fill';
+        meterTrack.append(meter);
+        root.append(head, status, meterTrack);
+        root.addEventListener('click', (event) => {
+          if (event.target instanceof HTMLSelectElement) return;
+          state.selectSensor(sensor.id);
+        });
+        list.append(root);
+        row = { root, status, meter, select };
+        rows.set(sensor.id, row);
+      }
+      const share = Math.min(1, team.exposure / sim.exposureSettings.threshold);
+      row.status.textContent = `${teamStatusText(team, timeS)} · ${taskText(team.task)} · exposure ${Math.round(100 * share)}%`;
+      row.meter.style.width = `${100 * share}%`;
+      row.meter.classList.toggle('is-high', share >= 0.7);
+      row.root.classList.toggle('is-lost', team.lost);
+      row.root.classList.toggle('is-selected', state.selectedSensorId === sensor.id);
+      if (moveArmedFor !== sensor.id && document.activeElement !== row.select) {
+        const value = currentValue(team.task);
+        if (row.select.value !== value) row.select.value = value;
+      }
+      row.select.disabled = team.lost || team.moving;
+    }
+    const track = runtime.state.selectedTrack;
+    cueButton.setDisabled(state.selectedSensorId === null || track === null);
+    possibleTitle.hidden = sim.possibleSignals.length === 0;
+  };
+
+  const renderPossible = (): void => {
+    possibleList.replaceChildren();
+    for (const signal of sim.possibleSignals.slice(0, 40)) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn possible-signal';
+      button.textContent =
+        signal.hopBandMhz === null
+          ? `${signal.freqMhz.toFixed(3)} MHz · ${signal.peakDbm.toFixed(0)} dBm · ${signal.teamId}`
+          : `hopping activity ${signal.hopBandMhz.minMhz.toFixed(1)}-${signal.hopBandMhz.maxMhz.toFixed(1)} MHz · ${signal.teamId}`;
+      button.title = `First seen ${formatMissionClock(signal.firstSeenS)}, last ${formatMissionClock(signal.lastSeenS)}. Click to tune the operated receiver there.`;
+      button.addEventListener('click', () =>
+        runtime.tuneSelectedTo?.(signal.freqMhz, signal.hopBandMhz === null ? 5 : Math.max(5, signal.hopBandMhz.maxMhz - signal.hopBandMhz.minMhz)),
+      );
+      possibleList.append(button);
+    }
+    possibleTitle.hidden = sim.possibleSignals.length === 0;
+  };
+
+  const renderEvents = (): void => {
+    eventLog.replaceChildren();
+    for (const event of sim.events.slice(-5).reverse()) {
+      const line = document.createElement('div');
+      line.className = `event-line event-${event.kind}`;
+      line.textContent = `${formatMissionClock(event.timeS)} ${event.text}`;
+      eventLog.append(line);
+    }
+  };
+
+  // A map click sets the move target of the team that is waiting for one.
+  context.camera.onClick((event) => {
+    if (moveArmedFor === null || !event.insideMap || runtime.state.phase !== 'execute') return;
+    const teamId = moveArmedFor;
+    moveArmedFor = null;
+    if (sim.setTask(teamId, { kind: 'move', toXM: event.xM, toYM: event.yM })) cueNote.textContent = `${teamId} is moving; it sets up for ${runtime.settings.setupTimeS} s on arrival.`;
+    render();
+  });
+
+  sim.onTeamsChanged(render);
+  sim.onPossibleSignalsChanged(renderPossible);
+  sim.onEvent(() => {
+    renderEvents();
+    render();
+  });
+  runtime.state.on('phaseChanged', () => {
+    moveArmedFor = null;
+    cueNote.textContent = '';
+    render();
+    renderPossible();
+    renderEvents();
+  });
+  runtime.state.on('trackSelectionChanged', render);
+  state.on('selectionChanged', render);
+  render();
+}

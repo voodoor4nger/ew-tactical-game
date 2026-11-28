@@ -335,3 +335,49 @@ export function emitterBandMhz(emitter: SimEmitter): { minMhz: number; maxMhz: n
 export function emitterSeed(scenarioSeed: number, emitterId: string): number {
   return mixHash(streamSeed(scenarioSeed, 'emitter'), streamSeed(0, emitterId));
 }
+
+// ---------------------------------------------------------------------------
+// Relocation
+// ---------------------------------------------------------------------------
+
+/** The schedule with everything inside [fromS, toS) removed (transmissions are cut at the edges). */
+export function silenceSchedule(schedule: Float64Array, fromS: number, toS: number): Float64Array {
+  const pairs: number[] = [];
+  for (let i = 0; i < schedule.length; i += 2) {
+    const startS = schedule[i];
+    const endS = schedule[i + 1];
+    if (endS <= fromS || startS >= toS) {
+      pairs.push(startS, endS);
+      continue;
+    }
+    if (startS < fromS) pairs.push(startS, fromS);
+    if (endS > toS) pairs.push(toS, endS);
+  }
+  return Float64Array.from(pairs);
+}
+
+/**
+ * The emitter relocating: from `from` it moves in a straight line to `to` at
+ * `speedMps`, starting at `startS`, and stays silent while on the move.
+ * Returns the new emitter and its arrival time.
+ */
+export function relocateEmitter(
+  emitter: SimEmitter,
+  from: PositionM,
+  to: PositionM,
+  startS: number,
+  speedMps: number,
+): { emitter: SimEmitter; arrivesAtS: number } {
+  const distM = Math.hypot(to.xM - from.xM, to.yM - from.yM);
+  const arrivesAtS = startS + distM / speedMps;
+  return {
+    emitter: {
+      ...emitter,
+      xM: from.xM,
+      yM: from.yM,
+      schedule: silenceSchedule(emitter.schedule, startS, arrivesAtS),
+      path: { waypoints: [from, to], speedMps, loop: false, startS },
+    },
+    arrivesAtS,
+  };
+}

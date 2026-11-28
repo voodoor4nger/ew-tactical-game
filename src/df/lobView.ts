@@ -8,7 +8,7 @@ import type { MissionRuntime } from '../game/missionRuntime';
 import { LobLayer, teamColor } from '../render/lobLayer';
 import type { EllipseDrawSpec, LobDrawSpec } from '../render/lobLayer';
 import type { AppContext } from '../ui/appContext';
-import { lobOpacity } from './bearing';
+import { LOB_FADE_S, lobOpacity } from './bearing';
 import type { Lob } from './bearing';
 import type { Fix } from './fix';
 
@@ -51,7 +51,9 @@ export function addLobFeature(context: AppContext, runtime: MissionRuntime): Lob
   const render = (): void => {
     const timeS = runtime.engine.timeS;
     const selected = runtime.state.selectedTrackId;
-    layer.setLobs(runtime.state.lobs.map((lob) => lobDrawSpec(lob, timeS, selected)));
+    // A watching team adds a bearing every few seconds: draw the recent ones, and all of the selected track.
+    const shown = runtime.state.lobs.filter((lob) => timeS - lob.timeS <= LOB_FADE_S || lob.trackId === selected);
+    layer.setLobs(shown.map((lob) => lobDrawSpec(lob, timeS, selected)));
   };
   const renderFixes = (): void => {
     layer.setEllipses([...runtime.state.currentFixes, ...runtime.state.nominatedFixes].map(ellipseDrawSpec));

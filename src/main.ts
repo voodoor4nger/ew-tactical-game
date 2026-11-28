@@ -11,6 +11,7 @@ import { loadClutter, loadKit } from './data/missionData';
 import { kitSensorType } from './game/kit';
 import { DEFAULT_MISSION_SETTINGS } from './game/missionRuntime';
 import { addPlanPanel } from './game/planPanel';
+import { addTeamPanel } from './game/teamPanel';
 import { addMissionRuntime } from './game/missionRuntime';
 import { addTimeControls } from './game/timeControls';
 import { Camera } from './render/camera';
@@ -134,6 +135,7 @@ async function start(): Promise<void> {
   addLinkInspector(context);
   addThreatFeature(context);
   addSignalList(context, mission);
+  addTeamPanel(context, mission);
   addLobFeature(context, mission);
   addOverlayFeature(context);
   addMapSection(context);

@@ -1,0 +1,654 @@
+/**
+ * The mission simulation: clock, emitters, teams with their tasks, cues,
+ * exposure, bearings and fixes. No DOM and no rendering: the UI wraps it
+ * (missionRuntime.ts) and tests drive it directly, tick by tick.
+ *
+ * Deterministic: everything random comes from the scenario seed, so the same seed
+ * and the same sequence of calls give the same tracks, bearings, fixes and events.
+ */
+import { sensorStation } from '../data/stations';
+import type { Emitter, GameData, LinkResult, MissionSettings, PlacedSensor, Station, Terrain } from '../data/types';
+import { takeBearing } from '../df/bearing';
+import type { BearingFailure, Lob } from '../df/bearing';
+import { fixFromLobs } from '../df/fix';
+import type { Fix } from '../df/fix';
+import { Emitter as EventEmitter } from '../render/emitter';
+import type { Unsubscribe } from '../render/emitter';
+import { bearingDeg } from '../rf/antenna';
+import { computeLink } from '../rf/linkBudget';
+import type { ClutterDefinition } from '../sim/clutter';
+import { emitterPositionAt, relocateEmitter, transmissionEndAfterS } from '../sim/emitters';
+import type { MovementPath, SimEmitter } from '../sim/emitters';
+import { LinkCache, SimEngine } from '../sim/engine';
+import { buildMissionEmitters, defaultScenarioSeed } from '../sim/mission';
+import { hashText, streamSeed, uniform01 } from '../sim/random';
+import { computeSpectrumTick } from '../spectrum/computeSpectrum';
+import type { SpectrumSource } from '../spectrum/computeSpectrum';
+import { SPECTRUM_BIN_COUNT, clampTuning } from '../spectrum/receiver';
+import type { ReceiverSpec, ReceiverTuning } from '../spectrum/receiver';
+import { traceMedianDbm } from '../spectrum/tracks';
+import { isInsideMap, mapHeightM, mapWidthM, sampleLandCover } from '../terrain/sample';
+import { LandCover } from '../data/types';
+import type { GameState } from '../ui/gameState';
+import { DEFAULT_EXPOSURE_SETTINGS, exposureRatePerS } from './exposure';
+import type { ExposureSettings } from './exposure';
+import { kitReceiverSpec } from './kit';
+import type { KitCatalogue, KitReceiver } from './kit';
+import { MissionState } from './missionState';
+import {
+  IDLE_TASK,
+  SCAN_HOPPING_PEAKS,
+  SCAN_SWEEP_RATE_FACTOR,
+  TEAM_SPEED_MPS,
+  WATCH_BEARING_INTERVAL_S,
+  confirmPeaks,
+  cueDelayS,
+  findPeaks,
+  mergeHoppingActivity,
+  mergePossibleSignal,
+  moveStep,
+  relocationTarget,
+} from './tasks';
+import type { PossibleSignal, TeamTask } from './tasks';
+import { isReceiving, newTeamStatus } from './teams';
+import type { MissionEvent, MissionEventKind, PendingCue, TeamStatus } from './teams';
+
+/** Moving emitters get a fresh link at most this often (ms of mission time). */
+export const MOVING_LINK_REFRESH_MS = 500;
+/** How often a team's line of sight to the enemy positions is re-evaluated for exposure (ticks). */
+const EXPOSURE_LOS_REFRESH_TICKS = 40;
+/** A moving team's map position is updated this often (ticks). */
+const MOVE_UPDATE_TICKS = 20;
+/** RBW of a tasked receiver (Hz). */
+const TASK_RBW_HZ = 25_000;
+/** A fix this tight can make its emitter relocate (CEP50, m). */
+export const RELOCATION_CEP_M = 300;
+/** Relocating emitters move at 5 km/h, 1 to 3 km. */
+const EMITTER_SPEED_MPS = 5000 / 3600;
+const EMITTER_RELOCATION_MIN_M = 1000;
+const EMITTER_RELOCATION_MAX_M = 3000;
+/** Forced team relocations go 1 to 1.5 km. */
+const TEAM_RELOCATION_MIN_M = 1000;
+const TEAM_RELOCATION_MAX_M = 1500;
+
+/** A stored bearing, or why none could be taken. */
+export type TeamBearingResult =
+  | { readonly ok: true; readonly lob: Lob }
+  | { readonly ok: false; readonly reason: BearingFailure | 'no-track' | 'not-ready'; readonly snrDb: number | null };
+
+export interface MissionSimOptions {
+  readonly data: GameData;
+  readonly kit: KitCatalogue;
+  readonly clutter: readonly ClutterDefinition[];
+  readonly settings: MissionSettings;
+  /** The store that holds the teams (placed sensors). */
+  readonly state: GameState;
+  readonly exposure?: ExposureSettings;
+  /** Chance that an emitter relocates after a tight fix on it (0..1). */
+  readonly relocationChance?: number;
+  /** Scripted movement of emitters by id (drone loiter paths). */
+  readonly paths?: ReadonlyMap<string, MovementPath>;
+}
+
+export class MissionSim {
+  readonly engine: SimEngine;
+  readonly mission = new MissionState();
+  readonly linkCache = new LinkCache();
+  readonly settings: MissionSettings;
+  readonly kit: KitCatalogue;
+  readonly exposureSettings: ExposureSettings;
+  readonly relocationChance: number;
+
+  private readonly data: GameData;
+  private readonly state: GameState;
+  private readonly clutter: readonly ClutterDefinition[];
+  private readonly paths: ReadonlyMap<string, MovementPath>;
+  private terrain: Terrain;
+  private emitterList: SimEmitter[] = [];
+  private seed = 0;
+  private readonly sensorVersions = new Map<string, number>();
+  private readonly emitterVersions = new Map<string, number>();
+  private readonly tunings = new Map<string, ReceiverTuning>();
+  private readonly receiverSpecs = new Map<string, ReceiverSpec>();
+  private readonly teamStatus = new Map<string, TeamStatus>();
+  private readonly teamPositions = new Map<string, { xM: number; yM: number }>();
+  private readonly losShares = new Map<string, number>();
+  private readonly traces = new Map<string, Float32Array>();
+  private readonly scanStreaks = new Map<string, Map<number, number>>();
+  private possible: PossibleSignal[] = [];
+  private cues: PendingCue[] = [];
+  private cueCount = 0;
+  private eventLog: MissionEvent[] = [];
+  private pendingRelocations: Array<{ emitterId: string; trackId: string; afterS: number; number: number }> = [];
+  private relocationCount = 0;
+  private readonly teamsChanged = new EventEmitter<void>();
+  private readonly eventsChanged = new EventEmitter<MissionEvent>();
+  private readonly possibleChanged = new EventEmitter<void>();
+
+  constructor(options: MissionSimOptions, terrain: Terrain, enemyEmitters: readonly Emitter[]) {
+    this.data = options.data;
+    this.kit = options.kit;
+    this.clutter = options.clutter;
+    this.settings = options.settings;
+    this.state = options.state;
+    this.exposureSettings = options.exposure ?? DEFAULT_EXPOSURE_SETTINGS;
+    this.relocationChance = options.relocationChance ?? 0.5;
+    this.paths = options.paths ?? new Map();
+    this.terrain = terrain;
+    this.engine = new SimEngine(this.settings.missionLengthS);
+
+    this.state.on('sensorChanged', ({ sensor }) => this.bumpSensor(sensor.id));
+    this.state.on('sensorRemoved', (sensor) => {
+      this.sensorVersions.delete(sensor.id);
+      this.linkCache.forget(sensor.id);
+      this.teamStatus.delete(sensor.id);
+      this.teamsChanged.emit();
+    });
+    this.state.on('shadowingChanged', () => this.linkCache.clear());
+    // Every track's current fix follows its bearings.
+    this.mission.on('lobsChanged', () => {
+      for (const track of this.mission.tracks) {
+        const lobs = this.mission.lobsOfTrack(track.id);
+        if (lobs.length >= 2) this.mission.setCurrentFix(track.id, fixFromLobs(lobs));
+      }
+    });
+    this.engine.onTick((tickIndex) => this.tick(tickIndex));
+    this.rebuild(terrain, enemyEmitters);
+  }
+
+  // --- set-up ---------------------------------------------------------------------
+
+  /** Starts a fresh mission on a terrain: new emitters, clock at zero, everything built up forgotten. */
+  rebuild(terrain: Terrain, enemyEmitters: readonly Emitter[]): void {
+    this.terrain = terrain;
+    this.seed = this.settings.seed ?? defaultScenarioSeed(terrain.seed);
+    this.emitterList = buildMissionEmitters(
+      enemyEmitters,
+      this.data.threats,
+      this.clutter,
+      this.seed,
+      this.engine.missionLengthS,
+      this.paths,
+    );
+    this.linkCache.clear();
+    this.emitterVersions.clear();
+    this.tunings.clear();
+    this.traces.clear();
+    this.scanStreaks.clear();
+    this.teamStatus.clear();
+    this.teamPositions.clear();
+    this.losShares.clear();
+    this.possible = [];
+    this.cues = [];
+    this.cueCount = 0;
+    this.eventLog = [];
+    this.pendingRelocations = [];
+    this.relocationCount = 0;
+    this.engine.reset();
+    this.mission.reset();
+    this.mission.setPhase('plan');
+    this.teamsChanged.emit();
+    this.possibleChanged.emit();
+  }
+
+  // --- read access ------------------------------------------------------------------
+
+  get scenarioSeed(): number {
+    return this.seed;
+  }
+
+  /** Enemy emitters first, then clutter. */
+  get emitters(): readonly SimEmitter[] {
+    return this.emitterList;
+  }
+
+  get possibleSignals(): readonly PossibleSignal[] {
+    return this.possible;
+  }
+
+  get events(): readonly MissionEvent[] {
+    return this.eventLog;
+  }
+
+  get pendingCues(): readonly PendingCue[] {
+    return this.cues;
+  }
+
+  /** Status of a team (created on first use for a placed sensor). */
+  team(teamId: string): TeamStatus {
+    let status = this.teamStatus.get(teamId);
+    if (status === undefined) {
+      status = newTeamStatus(teamId);
+      this.teamStatus.set(teamId, status);
+    }
+    return status;
+  }
+
+  get teams(): TeamStatus[] {
+    return this.state.sensors.map((sensor) => this.team(sensor.id));
+  }
+
+  onTeamsChanged(listener: () => void): Unsubscribe {
+    return this.teamsChanged.on(listener);
+  }
+
+  onEvent(listener: (event: MissionEvent) => void): Unsubscribe {
+    return this.eventsChanged.on(listener);
+  }
+
+  onPossibleSignalsChanged(listener: () => void): Unsubscribe {
+    return this.possibleChanged.on(listener);
+  }
+
+  kitFor(sensor: Readonly<PlacedSensor>): KitReceiver {
+    const receiver = this.kit.receivers.find((candidate) => candidate.id === sensor.typeId);
+    if (receiver === undefined) throw new Error(`No kit receiver "${sensor.typeId}" for ${sensor.id}`);
+    return receiver;
+  }
+
+  receiverFor(sensor: Readonly<PlacedSensor>): ReceiverSpec {
+    let spec = this.receiverSpecs.get(sensor.typeId);
+    if (spec === undefined) {
+      spec = kitReceiverSpec(this.kitFor(sensor));
+      this.receiverSpecs.set(sensor.typeId, spec);
+    }
+    return spec;
+  }
+
+  getTuning(sensorId: string): ReceiverTuning | null {
+    return this.tunings.get(sensorId) ?? null;
+  }
+
+  setTuning(sensorId: string, tuning: ReceiverTuning): void {
+    this.tunings.set(sensorId, tuning);
+    this.traces.get(sensorId)?.fill(Number.NaN);
+    this.scanStreaks.delete(sensorId);
+  }
+
+  // --- links and spectra --------------------------------------------------------------
+
+  /** Link budget (cached) between a team and an emitter right now, external noise included. */
+  linkFor(sensor: Readonly<PlacedSensor>, emitter: SimEmitter): LinkResult {
+    const rxVersion = this.sensorVersions.get(sensor.id) ?? 0;
+    const txVersion =
+      (this.emitterVersions.get(emitter.id) ?? 0) * 1_000_000 +
+      (emitter.path === null ? 0 : Math.floor(this.engine.timeMs / MOVING_LINK_REFRESH_MS));
+    return this.linkCache.get(sensor.id, rxVersion, emitter.id, txVersion, () => {
+      const rx: Station = sensorStation(this.state.sensorTypeOf(sensor.id), sensor);
+      const position = emitterPositionAt(emitter, this.engine.timeS);
+      const tx: Station = {
+        xM: position.xM,
+        yM: position.yM,
+        antennaHeightM: emitter.antennaHeightM,
+        antenna: { kind: 'omni', gainDbi: emitter.antennaGainDbi },
+        txPowerDbm: emitter.txPowerDbm,
+      };
+      return computeLink(tx, rx, emitter.freqMhz, this.terrain, {
+        bandwidthHz: emitter.bandwidthHz,
+        vegetation: this.data.vegetation,
+        shadowingEnabled: this.state.shadowingEnabled,
+        miscLossDb: this.data.scenario.miscLossDb,
+        externalNoise: this.settings.externalNoise,
+      });
+    });
+  }
+
+  /** What a team's receiver hears from every emitter right now. */
+  sourcesFor(sensor: Readonly<PlacedSensor>): SpectrumSource[] {
+    const sources: SpectrumSource[] = [];
+    for (const emitter of this.emitterList) sources.push({ emitter, prDbm: this.linkFor(sensor, emitter).prDbm });
+    return sources;
+  }
+
+  /**
+   * Computes the display trace of a team's receiver for the tick that just ended
+   * into `outDbm`. Returns the bins written, or null when the receiver is not
+   * working (team moving, setting up or lost) or not tuned.
+   */
+  spectrumTick(sensorId: string, tickIndex: number, outDbm: Float32Array): Array<[number, number]> | null {
+    const sensor = this.state.getSensor(sensorId);
+    const tuning = this.tunings.get(sensorId);
+    if (sensor === undefined || tuning === undefined) return null;
+    if (!isReceiving(this.team(sensorId), this.engine.timeS)) return null;
+    return computeSpectrumTick(
+      {
+        receiver: this.receiverFor(sensor),
+        tuning,
+        externalNoise: this.settings.externalNoise,
+        sources: this.sourcesFor(sensor),
+        tickStartMs: (tickIndex - 1) * this.engine.tickMs,
+        tickMs: this.engine.tickMs,
+        noiseSeed: streamSeed(this.seed, `noise:${sensorId}`),
+      },
+      outDbm,
+    ).liveBinRanges;
+  }
+
+  // --- player actions -----------------------------------------------------------------
+
+  /** Leaves planning and starts the clock at 1x. False without teams or outside the plan phase. */
+  start(): boolean {
+    if (this.mission.phase !== 'plan' || this.state.sensorCount === 0) return false;
+    this.state.setOverlayMode('none');
+    this.state.setPlacementLocked(true);
+    this.mission.setPhase('execute');
+    this.engine.speed = 1;
+    return true;
+  }
+
+  /** Gives a team a task. A watch task needs DF kit and an existing track. Returns false when refused. */
+  setTask(teamId: string, task: TeamTask): boolean {
+    const sensor = this.state.getSensor(teamId);
+    const status = this.team(teamId);
+    if (sensor === undefined || status.lost) return false;
+    const receiver = this.receiverFor(sensor);
+    if (task.kind === 'watch') {
+      const track = this.mission.getTrack(task.trackId);
+      if (track === undefined || receiver.df === 'none') return false;
+      this.setTuning(teamId, clampTuning(receiver, {
+        centerMhz: track.freqMhz,
+        spanMhz: receiver.ibwMhz,
+        rbwHz: TASK_RBW_HZ,
+        sweepStartMs: this.engine.timeMs,
+        sweepRateFactor: 1,
+      }));
+    } else if (task.kind === 'scan') {
+      if (!(task.maxMhz > task.minMhz)) return false;
+      this.setTuning(teamId, clampTuning(receiver, {
+        centerMhz: (task.minMhz + task.maxMhz) / 2,
+        spanMhz: task.maxMhz - task.minMhz,
+        rbwHz: TASK_RBW_HZ,
+        sweepStartMs: this.engine.timeMs,
+        sweepRateFactor: SCAN_SWEEP_RATE_FACTOR,
+      }));
+    } else if (task.kind === 'move') {
+      if (!isInsideMap(this.terrain, task.toXM, task.toYM)) return false;
+      this.teamPositions.set(teamId, { xM: sensor.xM, yM: sensor.yM });
+      this.teamStatus.set(teamId, { ...status, task, moving: true });
+      this.teamsChanged.emit();
+      return true;
+    }
+    this.teamStatus.set(teamId, { ...status, task });
+    this.teamsChanged.emit();
+    return true;
+  }
+
+  /**
+   * Sends "DF on this track" from one team to others. Each cue arrives after its own
+   * comms delay; the sending team's transmission raises its exposure once.
+   * Returns the number of cues sent (0 when the sender cannot transmit or nobody is addressed).
+   */
+  sendCue(fromTeamId: string, trackId: string, toTeamIds: readonly string[]): number {
+    const from = this.team(fromTeamId);
+    if (this.state.getSensor(fromTeamId) === undefined || from.lost || this.mission.getTrack(trackId) === undefined) return 0;
+    let sent = 0;
+    for (const toTeamId of toTeamIds) {
+      if (toTeamId === fromTeamId || this.state.getSensor(toTeamId) === undefined || this.team(toTeamId).lost) continue;
+      this.cueCount += 1;
+      const arrivesAtS = this.engine.timeS + cueDelayS(this.seed, toTeamId, this.cueCount);
+      this.cues.push({ toTeamId, fromTeamId, trackId, arrivesAtS });
+      sent += 1;
+    }
+    if (sent === 0) return 0;
+    this.transmit(fromTeamId);
+    this.log('cue-sent', fromTeamId, `${fromTeamId} cued ${sent} team${sent === 1 ? '' : 's'} onto ${trackId}`);
+    return sent;
+  }
+
+  /** Tries to take a bearing with a team on a track; a success is stored in the mission state. */
+  takeBearing(sensorId: string, trackId: string): TeamBearingResult {
+    const sensor = this.state.getSensor(sensorId);
+    const track = this.mission.getTrack(trackId);
+    if (sensor === undefined || track === undefined) return { ok: false, reason: 'no-track', snrDb: null };
+    if (!isReceiving(this.team(sensorId), this.engine.timeS)) return { ok: false, reason: 'not-ready', snrDb: null };
+    const kitReceiver = this.kitFor(sensor);
+    const emitter = this.emitterList.find((candidate) => candidate.id === track.truthEmitterId);
+    if (emitter === undefined) {
+      // The track was tagged on noise: there is nothing to take a bearing on.
+      return { ok: false, reason: kitReceiver.df.kind === 'none' ? 'no-df' : 'no-signal', snrDb: null };
+    }
+    const tuning = this.tunings.get(sensorId);
+    const link = this.linkFor(sensor, emitter);
+    const position = emitterPositionAt(emitter, this.engine.timeS);
+    const outcome = takeBearing({
+      missionSeed: this.seed,
+      teamId: sensor.id,
+      trackId,
+      emitter,
+      df:
+        kitReceiver.df.kind === 'none'
+          ? null
+          : { sigmaMinDeg: kitReceiver.df.sigmaMinDeg, kDeg: kitReceiver.df.kDeg, manual: kitReceiver.df.kind === 'manual' },
+      snrReqDb: kitReceiver.snrReqDb,
+      centerMhz: tuning?.centerMhz ?? Number.NaN,
+      ibwMhz: kitReceiver.ibwMhz,
+      timeS: this.engine.timeS,
+      tickIndex: this.engine.tickIndex,
+      originXM: sensor.xM,
+      originYM: sensor.yM,
+      trueBearingDeg: bearingDeg(sensor.xM, sensor.yM, position.xM, position.yM),
+      antennaAzimuthDeg: sensor.azimuthDeg,
+      linkSnrDb: link.snrDb,
+      losClear: link.losClear,
+    });
+    if (!outcome.ok) return outcome;
+    return { ok: true, lob: this.mission.addLob(outcome.lob) };
+  }
+
+  /**
+   * Submits the current fix of a track for scoring. The report is a transmission by
+   * `reportingTeamId` (when given). A tight fix on a static enemy emitter may make
+   * it relocate after its next transmission.
+   */
+  nominateFix(trackId: string, reportingTeamId: string | null): Fix | null {
+    const fix = this.mission.nominateFix(trackId, this.engine.timeS);
+    if (fix === null) return null;
+    if (reportingTeamId !== null && this.state.getSensor(reportingTeamId) !== undefined) {
+      this.transmit(reportingTeamId);
+      this.log('report', reportingTeamId, `${reportingTeamId} reported ${fix.id} on ${trackId}`);
+    }
+    const track = this.mission.getTrack(trackId);
+    const emitter = this.emitterList.find((candidate) => candidate.id === track?.truthEmitterId);
+    if (
+      emitter !== undefined &&
+      emitter.side === 'enemy' &&
+      emitter.path === null &&
+      fix.cep50M < RELOCATION_CEP_M &&
+      !this.pendingRelocations.some((pending) => pending.emitterId === emitter.id)
+    ) {
+      this.relocationCount += 1;
+      const roll = uniform01(streamSeed(this.seed, 'relocation'), hashText(emitter.id), this.relocationCount);
+      if (roll < this.relocationChance) {
+        this.pendingRelocations.push({ emitterId: emitter.id, trackId, afterS: this.engine.timeS, number: this.relocationCount });
+      }
+    }
+    return fix;
+  }
+
+  // --- the tick -------------------------------------------------------------------------
+
+  private tick(tickIndex: number): void {
+    const timeS = this.engine.timeS;
+    const dtS = this.engine.tickMs / 1000;
+    let teamsDirty = false;
+
+    // Cues that have arrived put their team on a watch task.
+    if (this.cues.length > 0) {
+      const arrived = this.cues.filter((cue) => cue.arrivesAtS <= timeS);
+      if (arrived.length > 0) {
+        this.cues = this.cues.filter((cue) => cue.arrivesAtS > timeS);
+        for (const cue of arrived) {
+          const accepted = this.setTask(cue.toTeamId, { kind: 'watch', trackId: cue.trackId });
+          this.log('cue-arrived', cue.toTeamId, `${cue.toTeamId} ${accepted ? 'is watching' : 'cannot DF'} ${cue.trackId}`);
+        }
+      }
+    }
+
+    for (const sensor of this.state.sensors) {
+      let status = this.team(sensor.id);
+      if (status.lost) continue;
+
+      if (status.task.kind === 'move') {
+        const position = this.teamPositions.get(sensor.id) ?? { xM: sensor.xM, yM: sensor.yM };
+        const step = moveStep(position.xM, position.yM, status.task.toXM, status.task.toYM, TEAM_SPEED_MPS, dtS);
+        this.teamPositions.set(sensor.id, { xM: step.xM, yM: step.yM });
+        if (step.arrived || tickIndex % MOVE_UPDATE_TICKS === 0) this.state.relocateSensor(sensor.id, step.xM, step.yM);
+        if (step.arrived) {
+          status = { ...status, task: IDLE_TASK, moving: false, readyAtS: timeS + this.settings.setupTimeS };
+          this.teamStatus.set(sensor.id, status);
+          this.losShares.delete(sensor.id);
+          teamsDirty = true;
+        }
+        continue;
+      }
+      if (!isReceiving(status, timeS)) continue;
+
+      // Exposure: slow while receiving, faster with line of sight to enemy positions.
+      if (!this.losShares.has(sensor.id) || tickIndex % EXPOSURE_LOS_REFRESH_TICKS === 0) {
+        this.losShares.set(sensor.id, this.enemyLosShare(sensor));
+      }
+      const exposure = status.exposure + exposureRatePerS(this.losShares.get(sensor.id) ?? 0, this.exposureSettings) * dtS;
+      status = { ...status, exposure };
+      this.teamStatus.set(sensor.id, status);
+
+      if (status.task.kind === 'scan') {
+        let trace = this.traces.get(sensor.id);
+        if (trace === undefined) {
+          trace = new Float32Array(SPECTRUM_BIN_COUNT).fill(Number.NaN);
+          this.traces.set(sensor.id, trace);
+        }
+        const live = this.spectrumTick(sensor.id, tickIndex, trace);
+        const tuning = this.tunings.get(sensor.id);
+        if (live !== null && tuning !== undefined) {
+          const peaks = findPeaks(trace, tuning, live, traceMedianDbm(trace));
+          const toleranceMhz = Math.max(0.05, (2 * tuning.spanMhz) / SPECTRUM_BIN_COUNT);
+          const binMhz = tuning.spanMhz / SPECTRUM_BIN_COUNT;
+          const startMhz = tuning.centerMhz - tuning.spanMhz / 2;
+          let streaks = this.scanStreaks.get(sensor.id);
+          if (streaks === undefined) {
+            streaks = new Map();
+            this.scanStreaks.set(sensor.id, streaks);
+          }
+          // Steady signals are flagged by frequency; scattered short peaks are a hopper.
+          const { confirmed, unconfirmed } = confirmPeaks(
+            streaks,
+            peaks,
+            live.map(([from, to]) => [startMhz + from * binMhz, startMhz + to * binMhz] as const),
+            toleranceMhz,
+          );
+          for (const peak of confirmed) {
+            this.possible = mergePossibleSignal(this.possible, peak.freqMhz, peak.levelDbm, timeS, sensor.id, toleranceMhz);
+          }
+          if (unconfirmed.length >= SCAN_HOPPING_PEAKS) {
+            let minMhz = Infinity;
+            let maxMhz = -Infinity;
+            let levelDbm = -Infinity;
+            for (const peak of unconfirmed) {
+              minMhz = Math.min(minMhz, peak.freqMhz);
+              maxMhz = Math.max(maxMhz, peak.freqMhz);
+              levelDbm = Math.max(levelDbm, peak.levelDbm);
+            }
+            this.possible = mergeHoppingActivity(this.possible, minMhz, maxMhz, levelDbm, timeS, sensor.id);
+          }
+          if (confirmed.length > 0 || unconfirmed.length >= SCAN_HOPPING_PEAKS) this.possibleChanged.emit();
+        }
+      } else if (status.task.kind === 'watch' && timeS - status.lastBearingS >= WATCH_BEARING_INTERVAL_S) {
+        const outcome = this.takeBearing(sensor.id, status.task.trackId);
+        if (outcome.ok) {
+          status = { ...status, lastBearingS: timeS };
+          this.teamStatus.set(sensor.id, status);
+        }
+      }
+
+      if (status.exposure >= this.exposureSettings.threshold) {
+        this.enemyReaction(sensor, status, timeS);
+        teamsDirty = true;
+      }
+    }
+
+    this.processRelocations(timeS);
+    // The panel shows meters and countdowns: refresh it once a second.
+    if (teamsDirty || tickIndex % 20 === 0) this.teamsChanged.emit();
+  }
+
+  /** Share of the enemy emitters to which a team has geometric line of sight. */
+  private enemyLosShare(sensor: Readonly<PlacedSensor>): number {
+    let enemies = 0;
+    let inSight = 0;
+    for (const emitter of this.emitterList) {
+      if (emitter.side !== 'enemy') continue;
+      enemies += 1;
+      if (this.linkFor(sensor, emitter).geometricLos) inSight += 1;
+    }
+    return enemies === 0 ? 0 : inSight / enemies;
+  }
+
+  private transmit(teamId: string): void {
+    const status = this.team(teamId);
+    this.teamStatus.set(teamId, { ...status, exposure: status.exposure + this.exposureSettings.transmitJump });
+    this.teamsChanged.emit();
+  }
+
+  private enemyReaction(sensor: Readonly<PlacedSensor>, status: TeamStatus, timeS: number): void {
+    if (this.exposureSettings.penalty === 'lost') {
+      this.teamStatus.set(sensor.id, { ...status, lost: true, task: IDLE_TASK });
+      this.log('team-lost', sensor.id, `${sensor.id} was found by the enemy and is lost`);
+      return;
+    }
+    // Forced relocation: 1 to 1.5 km away, on land.
+    const seed = streamSeed(this.seed, `team-relocation:${sensor.id}`);
+    let target = { xM: sensor.xM, yM: sensor.yM };
+    for (let attempt = 0; attempt < 16; attempt += 1) {
+      target = relocationTarget(seed, sensor.xM, sensor.yM, TEAM_RELOCATION_MIN_M, TEAM_RELOCATION_MAX_M, mapWidthM(this.terrain), mapHeightM(this.terrain), Math.floor(timeS) * 16 + attempt);
+      if (sampleLandCover(this.terrain, target.xM, target.yM) !== LandCover.Water) break;
+    }
+    this.teamPositions.set(sensor.id, { xM: sensor.xM, yM: sensor.yM });
+    this.teamStatus.set(sensor.id, {
+      ...status,
+      exposure: this.exposureSettings.afterRelocation,
+      task: { kind: 'move', toXM: target.xM, toYM: target.yM },
+      moving: true,
+    });
+    this.log('forced-relocation', sensor.id, `${sensor.id} was located by the enemy and has to relocate`);
+  }
+
+  private processRelocations(timeS: number): void {
+    if (this.pendingRelocations.length === 0) return;
+    const remaining: typeof this.pendingRelocations = [];
+    for (const pending of this.pendingRelocations) {
+      const index = this.emitterList.findIndex((emitter) => emitter.id === pending.emitterId);
+      const emitter = this.emitterList[index];
+      const endS = emitter === undefined ? null : transmissionEndAfterS(emitter.schedule, pending.afterS);
+      if (emitter === undefined || endS === null) continue; // no further transmission: it stays
+      if (timeS < endS) {
+        remaining.push(pending);
+        continue;
+      }
+      const from = emitterPositionAt(emitter, timeS);
+      const seed = streamSeed(this.seed, `emitter-relocation:${emitter.id}`);
+      let to = from;
+      for (let attempt = 0; attempt < 16; attempt += 1) {
+        to = relocationTarget(seed, from.xM, from.yM, EMITTER_RELOCATION_MIN_M, EMITTER_RELOCATION_MAX_M, mapWidthM(this.terrain), mapHeightM(this.terrain), pending.number * 16 + attempt);
+        if (sampleLandCover(this.terrain, to.xM, to.yM) !== LandCover.Water) break;
+      }
+      const moved = relocateEmitter(emitter, from, to, timeS, EMITTER_SPEED_MPS);
+      this.emitterList = [...this.emitterList.slice(0, index), moved.emitter, ...this.emitterList.slice(index + 1)];
+      this.emitterVersions.set(emitter.id, (this.emitterVersions.get(emitter.id) ?? 0) + 1);
+      // Every nominated fix on this emitter is now stale.
+      const staleTracks = this.mission.tracks.filter((track) => track.truthEmitterId === emitter.id).map((track) => track.id);
+      this.mission.ageNominatedFixes(staleTracks);
+      this.log('emitter-relocated', null, `An emitter went silent and moved; fixes on ${staleTracks.join(', ')} are aged`);
+    }
+    this.pendingRelocations = remaining;
+  }
+
+  private bumpSensor(sensorId: string): void {
+    this.sensorVersions.set(sensorId, (this.sensorVersions.get(sensorId) ?? 0) + 1);
+  }
+
+  private log(kind: MissionEventKind, teamId: string | null, text: string): void {
+    const event: MissionEvent = { timeS: this.engine.timeS, kind, teamId, text };
+    this.eventLog = [...this.eventLog, event];
+    this.eventsChanged.emit(event);
+  }
+}

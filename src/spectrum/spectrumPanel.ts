@@ -5,9 +5,8 @@
 import type { PlacedSensor } from '../data/types';
 import { BEARING_FAILURE_TEXT } from '../df/bearing';
 import type { MissionRuntime } from '../game/missionRuntime';
-import { streamSeed } from '../sim/random';
 import type { AppContext } from '../ui/appContext';
-import { binFrequencyMhz, computeSpectrumTick } from './computeSpectrum';
+import { binFrequencyMhz } from './computeSpectrum';
 import { SPAN_PRESETS_MHZ, SPECTRUM_BIN_COUNT, clampTuning, sweepPlan } from './receiver';
 import type { ReceiverSpec, ReceiverTuning } from './receiver';
 import { isTrackActive, traceMedianDbm, trackBinRange } from './tracks';
@@ -174,6 +173,7 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
   let ticksComputed = 0;
   let rowsPushed = 0;
   let dirty = true;
+  let receiverOff = false;
 
   const resetDisplay = (): void => {
     trace.fill(Number.NaN);
@@ -214,6 +214,9 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
       sweepStartMs: engine.timeMs,
       sweepRateFactor: 1,
     });
+    // Tuning by hand takes the receiver off any scan or watch task.
+    const task = runtime.sim.team(sensor.id).task;
+    if (task.kind === 'scan' || task.kind === 'watch') runtime.sim.setTask(sensor.id, { kind: 'idle' });
     runtime.setTuning(sensor.id, tuning);
     resetDisplay();
     showTuning();
@@ -250,12 +253,14 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
       option.value = String(rbwHz);
       rbwSelect.append(option);
     }
-    tuning = clampTuning(receiver, {
-      ...(runtime.getTuning(sensor.id) ?? DEFAULT_TUNING),
-      sweepStartMs: engine.timeMs,
-      sweepRateFactor: 1,
-    });
-    runtime.setTuning(sensor.id, tuning);
+    // A team that is already tuned (by hand earlier, or by its task) keeps that tuning.
+    const existing = runtime.getTuning(sensor.id);
+    if (existing !== null) {
+      tuning = existing;
+    } else {
+      tuning = clampTuning(receiver, { ...DEFAULT_TUNING, sweepStartMs: engine.timeMs, sweepRateFactor: 1 });
+      runtime.setTuning(sensor.id, tuning);
+    }
     resetDisplay();
     showTuning();
     showMarker();
@@ -267,18 +272,24 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
     if (sensor === null || receiver === null || tuning === null) return;
     const current = state.getSensor(sensor.id);
     if (current === null || current === undefined) return;
-    const { liveBinRanges } = computeSpectrumTick(
-      {
-        receiver,
-        tuning,
-        externalNoise: runtime.externalNoise,
-        sources: runtime.sourcesFor(current),
-        tickStartMs: (tickIndex - 1) * engine.tickMs,
-        tickMs: engine.tickMs,
-        noiseSeed: streamSeed(runtime.scenarioSeed, `noise:${sensor.id}`),
-      },
-      trace,
-    );
+    // A task (scan, watch) may have retuned the receiver: follow it.
+    const simTuning = runtime.getTuning(sensor.id);
+    if (simTuning !== null && simTuning !== tuning) {
+      tuning = simTuning;
+      resetDisplay();
+      showTuning();
+    }
+    const liveBinRanges = runtime.sim.spectrumTick(sensor.id, tickIndex, trace);
+    if (liveBinRanges === null) {
+      // Moving, setting up or lost: the receiver shows nothing.
+      if (!receiverOff) {
+        receiverOff = true;
+        trace.fill(Number.NaN);
+        dirty = true;
+      }
+      return;
+    }
+    receiverOff = false;
     ticksComputed += 1;
     // Tracks that show on this trace were seen on the air just now.
     const tracks = runtime.state.tracks;
@@ -429,7 +440,7 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
         `${outcome.lob.id}: ${outcome.lob.bearingDeg.toFixed(1)}° ±${outcome.lob.sigmaDeg.toFixed(1)}° on ${track.id} (SNR ${outcome.lob.snrDb.toFixed(0)} dB)`;
     } else {
       bearingNote.textContent =
-        outcome.reason === 'no-track' ? 'Select a track first' : BEARING_FAILURE_TEXT[outcome.reason] +
+        outcome.reason === 'no-track' ? 'Select a track first' : outcome.reason === 'not-ready' ? 'Receiver not ready (moving or setting up)' : BEARING_FAILURE_TEXT[outcome.reason] +
           (outcome.snrDb !== null ? ` (SNR ${outcome.snrDb.toFixed(0)} dB)` : '');
     }
   });
@@ -483,4 +494,5 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
     };
   });
   context.addDebugProbe('spectrumRetune', () => retune);
+  runtime.tuneSelectedTo = (centerMhz, spanMhz) => retune(spanMhz === undefined ? { centerMhz } : { centerMhz, spanMhz });
 }

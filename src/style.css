@@ -1350,3 +1350,21 @@ body {
 .signal-row-fix.is-warning { color: var(--color-warning); }
 .signal-row-nominate { margin-top: 4px; padding: 1px 8px; width: auto; font-size: 11px; }
 .signal-row-nominate[hidden] { display: none; }
+
+/* --- Teams and tasks ---------------------------------------------------------- */
+.team-list { display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: var(--space-2); }
+.team-row { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-border); background: var(--color-panel-raised); font-family: var(--font-mono); font-size: 11px; cursor: pointer; }
+.team-row.is-selected { border-color: var(--color-accent); }
+.team-row.is-lost { opacity: 0.5; }
+.team-row-head { display: flex; align-items: center; gap: var(--space-2); }
+.team-row-id { color: var(--color-sensor); font-weight: 600; }
+.team-row-head select { margin-left: auto; width: auto; max-width: 150px; padding: 1px 4px; font-size: 11px; }
+.team-row-status { color: var(--color-text-muted); margin: 2px 0; }
+.team-meter { height: 4px; background: var(--color-input); }
+.team-meter-fill { height: 100%; background: var(--color-accent); }
+.team-meter-fill.is-high { background: var(--color-danger); }
+.possible-list { display: flex; flex-direction: column; gap: 2px; max-height: 150px; overflow-y: auto; margin-bottom: var(--space-2); }
+.possible-signal { padding: 1px 6px; font-family: var(--font-mono); font-size: 10px; text-align: left; }
+.event-log { font-family: var(--font-mono); font-size: 10px; color: var(--color-text-muted); }
+.event-forced-relocation, .event-team-lost { color: var(--color-danger); }
+.event-emitter-relocated { color: var(--color-warning); }

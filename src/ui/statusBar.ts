@@ -1,7 +1,8 @@
 /**
  * Status bar along the bottom of the map: hover read-out on the left (position,
- * cell, elevation, land cover), an optional message in the middle, and the map
- * facts (zoom, seed, size) on the right.
+ * cell, elevation, land cover, plus what the shown overlay says about the hovered
+ * cell), an optional message in the middle, and the map facts (zoom, seed, size)
+ * on the right.
  */
 import { LAND_COVER_NAMES } from '../data/types';
 import type { Terrain } from '../data/types';
@@ -42,6 +43,25 @@ export function hoverReadout(terrain: Terrain, xM: number, yM: number): HoverRea
   };
 }
 
+/** One extra field of the hover read-out, supplied by a feature (see `StatusBar.setOverlayReadout`). */
+export interface StatusItem {
+  /** Field name: `data-field` of the value element and part of its CSS class (`status-<name>`). */
+  readonly name: string;
+  /** Short caption in front of the value, for example 'snr'. */
+  readonly caption: string;
+  readonly text: string;
+}
+
+/** SNR for the read-out: one decimal, "12.3 dB". */
+export function formatSnrDb(snrDb: number): string {
+  return Number.isFinite(snrDb) ? `${snrDb.toFixed(1)} dB` : NO_VALUE_TEXT;
+}
+
+/** Probability of detection for the read-out: two decimals, "0.82". */
+export function formatPd(pd: number): string {
+  return Number.isFinite(pd) ? pd.toFixed(2) : NO_VALUE_TEXT;
+}
+
 function field(parent: HTMLElement, name: string, caption: string, extraClass = ''): HTMLElement {
   const wrapper = document.createElement('span');
   wrapper.className = `status-field ${extraClass}`.trim();
@@ -66,6 +86,10 @@ export class StatusBar {
   private readonly cellValue: HTMLElement;
   private readonly elevationValue: HTMLElement;
   private readonly coverValue: HTMLElement;
+  private readonly overlayGroup: HTMLElement;
+  /** Value elements of the overlay read-out, in order, with the names they were built for. */
+  private overlayValues: HTMLElement[] = [];
+  private overlayNames = '';
   private readonly messageElement: HTMLElement;
   private readonly scaleValue: HTMLElement;
   private readonly seedValue: HTMLElement;
@@ -80,6 +104,10 @@ export class StatusBar {
     this.cellValue = field(hover, 'cell', 'cell', 'status-cell');
     this.elevationValue = field(hover, 'elevation', 'elev', 'status-elevation');
     this.coverValue = field(hover, 'cover', '', 'status-cover');
+    this.overlayGroup = document.createElement('span');
+    this.overlayGroup.className = 'status-group status-overlay';
+    this.overlayGroup.hidden = true;
+    hover.append(this.overlayGroup);
 
     this.messageElement = document.createElement('div');
     this.messageElement.className = 'status-group status-message';
@@ -109,6 +137,27 @@ export class StatusBar {
     this.cellValue.textContent = `${readout.col}, ${readout.row}`;
     this.elevationValue.textContent = `${readout.elevationM.toFixed(1)} m`;
     this.coverValue.textContent = readout.landCoverName;
+  }
+
+  /**
+   * Shows what the visible overlay says about the hovered cell, after the land
+   * cover: for example SNR and Pd of the coverage heatmap. An empty list removes
+   * the fields. The elements are rebuilt only when the set of names changes.
+   */
+  setOverlayReadout(items: readonly StatusItem[]): void {
+    const names = items.map((item) => item.name).join(' ');
+    if (names !== this.overlayNames) {
+      this.overlayNames = names;
+      this.overlayGroup.replaceChildren();
+      this.overlayValues = items.map((item) =>
+        field(this.overlayGroup, item.name, item.caption, `status-${item.name}`),
+      );
+      this.overlayGroup.hidden = items.length === 0;
+    }
+    items.forEach((item, index) => {
+      const value = this.overlayValues[index];
+      if (value.textContent !== item.text) value.textContent = item.text;
+    });
   }
 
   /** Shows the seed and the size of the map. */

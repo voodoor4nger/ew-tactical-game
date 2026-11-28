@@ -191,6 +191,15 @@ body {
   min-width: 14ch;
   color: var(--color-accent-strong);
 }
+.status-snr .status-value {
+  min-width: 8ch;
+}
+.status-pd .status-value {
+  min-width: 4ch;
+}
+.status-los .status-value {
+  min-width: 7ch;
+}
 
 /* --------------------------------------------------------------- sidebar */
 
@@ -557,16 +566,129 @@ body {
   color: var(--color-danger);
 }
 
-/* --------------------------------------------------------------- overlay */
+/* ---------------------------------------------------------------- threat */
 
-.overlay-status {
-  min-height: 1.4em;
+.readout {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px var(--space-2);
+  margin: 0;
+  font-size: var(--font-size-small);
+}
+
+.readout dt {
+  color: var(--color-text-faint);
+}
+
+.readout dd {
+  margin: 0;
+  color: var(--color-text-muted);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
+/* --------------------------------------------------------------- overlay */
+
+.overlay-status {
+  /* Room for two lines, so the legend below does not jump while a job runs. */
+  min-height: 2.8em;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  /* The coverage status has two lines: what, then how far. */
+  white-space: pre-line;
+}
+
 .overlay-status.is-error {
   color: var(--color-danger);
+}
+
+.overlay-status.is-warning {
+  color: var(--color-warning);
+  font-family: var(--font-ui);
+}
+
+.coverage-legend {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-top: var(--space-1);
+}
+
+.coverage-legend-title {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+/* Colour bar with the Pd = 0.5 marker over it. The side margins leave room for the end labels. */
+.coverage-legend-scale,
+.coverage-legend-ticks {
+  position: relative;
+  margin: 0 2px;
+}
+
+.coverage-legend-scale {
+  height: 14px;
+  margin-top: 5px;
+}
+
+.coverage-legend-bar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+}
+
+/* Drawn like the contour on the map: a light core in a dark casing. */
+.coverage-legend-marker {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 4px;
+  margin-left: -2px;
+  border: 1px solid #05080d;
+  border-radius: 1px;
+  background: #ffffff;
+}
+
+.coverage-legend-ticks {
+  height: 15px;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.coverage-legend-tick {
+  position: absolute;
+  top: 2px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.coverage-legend-tick.is-first {
+  transform: none;
+}
+
+.coverage-legend-tick.is-last {
+  transform: translateX(-100%);
+}
+
+.coverage-legend-caption {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.coverage-legend-swatch {
+  flex: none;
+  width: 16px;
+  height: 4px;
+  margin-top: 5px;
+  border: 1px solid #05080d;
+  border-radius: 1px;
+  background: #ffffff;
 }
 
 /* ----------------------------------------------------------- fatal error */

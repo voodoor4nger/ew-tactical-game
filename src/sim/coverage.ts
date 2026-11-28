@@ -10,7 +10,8 @@
 import type { LinkOptions, PathProfile, Station, Terrain, VegetationTable } from '../data/types';
 import { computeLink } from '../rf/linkBudget';
 import { createPathProfile, profileSampleCount } from '../rf/profile';
-import { cellCenterXM, cellCenterYM } from '../terrain/sample';
+import { shadowingDb } from '../rf/shadowing';
+import { cellCenterXM, cellCenterYM, worldToCol, worldToRow } from '../terrain/sample';
 import type { CoverageRequest } from './messages';
 import type { LatticeRowSpan } from './progressive';
 
@@ -111,6 +112,41 @@ export class CpuCoverageBackend implements CoverageBackend {
     }
     return cellsComputed;
   }
+}
+
+/**
+ * Median (shadowing-free) SNR of a coverage raster that was computed with shadowing
+ * on, for the cells of the stride-`stride` lattice (cells with col % stride == 0 and
+ * row % stride == 0); other entries of `outSnrDb` are left alone.
+ *
+ * The link budget subtracts the deterministic shadowing term of each link
+ * (`shadowingDb` of the transmitter cell, the receiver cell and the frequency band),
+ * so adding the same term back gives the SNR the link would have without shadowing,
+ * which is the median of the log-normal model. The Pd = 0.5 isoline of the shadowed
+ * raster itself is speckle; the isoline of this field is a readable line.
+ *
+ * Valid for rasters computed with the default shadowing sigma, as coverage requests are.
+ */
+export function medianSnrLattice(
+  snrDb: Float32Array,
+  terrain: Terrain,
+  request: CoverageRequest,
+  stride: number,
+  outSnrDb: Float32Array = new Float32Array(snrDb.length),
+): Float32Array {
+  const widthCells = terrain.widthCells;
+  const heightCells = terrain.heightCells;
+  const rxCol = worldToCol(terrain, request.rx.xM);
+  const rxRow = worldToRow(terrain, request.rx.yM);
+  const freqMhz = request.freqMhz;
+  for (let row = 0; row < heightCells; row += stride) {
+    const rowOffset = row * widthCells;
+    for (let col = 0; col < widthCells; col += stride) {
+      const index = rowOffset + col;
+      outSnrDb[index] = snrDb[index] + shadowingDb(col, row, rxCol, rxRow, freqMhz);
+    }
+  }
+  return outSnrDb;
 }
 
 /**

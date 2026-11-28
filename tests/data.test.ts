@@ -341,6 +341,11 @@ describe('catalogue files in public/data', () => {
       expect(scenario.miscLossDb).toBe(0);
     });
 
+    it('starts the coverage heatmap with the UHF profile, an id of threats.json', () => {
+      expect(scenario.defaultThreatId).toBe('MAGPIE-3');
+      expect(data.threats.map((threat) => threat.id)).toContain(scenario.defaultThreatId);
+    });
+
     it('places six emitters E1..E6, within the 4 to 6 the spec asks for', () => {
       expect(scenario.emitters.map((emitter) => emitter.id)).toEqual([
         'E1',
@@ -451,6 +456,14 @@ describe('validateGameData', () => {
     expect(withFreq.scenario.emitters[0].freqMhz).toBe(42.5);
     expect('freqMhz' in withFreq.scenario.emitters[1]).toBe(false);
     expect(withFreq.scenario.emitters[1].freqMhz).toBeUndefined();
+  });
+
+  it('keeps a default threat profile and leaves the field out when it is absent', () => {
+    const other = breakAndValidate(set(['scenario', 'defaultThreatId'], 'HERON-12'));
+    expect(other.scenario.defaultThreatId).toBe('HERON-12');
+    const without = breakAndValidate(remove(['scenario', 'defaultThreatId']));
+    expect('defaultThreatId' in without.scenario).toBe(false);
+    expect(without.scenario.defaultThreatId).toBeUndefined();
   });
 
   it('accepts an emitter frequency at either limit of its threat band', () => {
@@ -844,6 +857,17 @@ describe('validateGameData', () => {
       'scenario.json: emitters must not be an empty array',
     ],
     [
+      'a default threat profile that is not in the catalogue',
+      set(['scenario', 'defaultThreatId'], 'OSPREY-9'),
+      'scenario.json: defaultThreatId "OSPREY-9" does not match any id in threats.json ' +
+        '(known ids: KESTREL-7, MAGPIE-3, HERON-12)',
+    ],
+    [
+      'a default threat profile that is not a string',
+      set(['scenario', 'defaultThreatId'], 2),
+      'scenario.json: defaultThreatId must be a string, got 2',
+    ],
+    [
       'an emitter of an unknown threat type',
       set(['scenario', 'emitters', 2, 'threatId'], 'OSPREY-9'),
       'scenario.json: emitters[2].threatId "OSPREY-9" does not match any id in threats.json ' +
@@ -917,7 +941,7 @@ describe('validateGameData', () => {
     [
       'an unknown scenario field',
       set(['scenario', 'seed'], 7),
-      'scenario.json: seed is not a known field (known fields: name, defaultSeed, maxSensors, miscLossDb, emitters)',
+      'scenario.json: seed is not a known field (known fields: name, defaultSeed, maxSensors, miscLossDb, defaultThreatId, emitters)',
     ],
   ];
 

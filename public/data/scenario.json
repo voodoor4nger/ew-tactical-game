@@ -3,6 +3,7 @@
   "defaultSeed": 1337,
   "maxSensors": 4,
   "miscLossDb": 0,
+  "defaultThreatId": "MAGPIE-3",
   "emitters": [
     { "id": "E1", "threatId": "KESTREL-7", "label": "KESTREL-7 / E1", "xM": 12015, "yM": 2715, "snap": "denseForest" },
     { "id": "E2", "threatId": "MAGPIE-3", "label": "MAGPIE-3 / E2", "xM": 13515, "yM": 8115, "snap": "masked" },

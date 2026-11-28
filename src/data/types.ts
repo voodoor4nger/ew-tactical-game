@@ -372,6 +372,11 @@ export interface Scenario {
   readonly maxSensors: number;
   /** L_misc applied to every link (dB). */
   readonly miscLossDb: number;
+  /**
+   * `ThreatType.id` of the threat profile the coverage heatmap starts with.
+   * Default: the first entry of threats.json.
+   */
+  readonly defaultThreatId?: string;
   readonly emitters: readonly ScenarioEmitter[];
 }
 

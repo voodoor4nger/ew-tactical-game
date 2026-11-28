@@ -5,7 +5,8 @@
  * Views never mutate the state directly: they call an operation and subscribe to
  * the typed change events.
  *
- *   const state = new GameState({ sensorTypes: data.sensors, maxSensors: 4, mapWidthM, mapHeightM });
+ *   const state = new GameState({ sensorTypes: data.sensors, maxSensors: 4, mapWidthM, mapHeightM,
+ *                                 threatTypes: data.threats, defaultThreatId: data.scenario.defaultThreatId });
  *   state.on('sensorChanged', ({ sensor, change }) => marker.moveTo(sensor.xM, sensor.yM));
  *   state.armPlacement('SENTRY-O');
  *   state.placeArmedSensor(xM, yM);          // adds S1, selects it, disarms
@@ -14,11 +15,10 @@
  * state is consistent, so a listener may read the whole store or call further
  * operations.
  *
- * Extending the store (threat profile, toggles, detections in later milestones):
- * add the field, a setter that compares and emits, and an entry in
- * `GameStateEvents`.
+ * Extending the store (detections, ground-truth toggle in later milestones): add
+ * the field, a setter that compares and emits, and an entry in `GameStateEvents`.
  */
-import type { PlacedSensor, SensorType } from '../data/types';
+import type { PlacedSensor, SensorType, ThreatType } from '../data/types';
 import { Emitter } from '../render/emitter';
 import type { Unsubscribe } from '../render/emitter';
 
@@ -50,6 +50,10 @@ export interface GameStateEvents {
   armedTypeChanged: string | null;
   overlayModeChanged: OverlayMode;
   targetHeightChanged: number;
+  /** Id of the threat profile the coverage heatmap is computed for. */
+  threatProfileChanged: string;
+  /** The log-normal shadowing term was switched on (true) or off. */
+  shadowingChanged: boolean;
 }
 
 export type GameStateEventName = keyof GameStateEvents;
@@ -61,6 +65,13 @@ export interface GameStateOptions {
   readonly maxSensors: number;
   readonly mapWidthM: number;
   readonly mapHeightM: number;
+  /** The threat catalogue (`GameData.threats`). Default: none (no threat profile). */
+  readonly threatTypes?: readonly ThreatType[];
+  /**
+   * `Scenario.defaultThreatId`: the threat profile chosen at the start. Default (and
+   * for an id that is not in the catalogue): the first threat.
+   */
+  readonly defaultThreatId?: string;
 }
 
 /** Normalises an angle to [0, 360). Non-finite input gives 0. */
@@ -87,6 +98,9 @@ type EmitterMap = { [K in GameStateEventName]: Emitter<GameStateEvents[K]> };
 export class GameState {
   readonly maxSensors: number;
 
+  /** The threat catalogue, in file order. */
+  readonly threatTypes: readonly ThreatType[];
+
   private readonly sensorTypesById = new Map<string, SensorType>();
   /** Sorted by sensor number (S1, S2, ...). */
   private placed: PlacedSensor[] = [];
@@ -94,6 +108,8 @@ export class GameState {
   private armedType: string | null = null;
   private overlay: OverlayMode = 'none';
   private targetHeight = DEFAULT_TARGET_HEIGHT_M;
+  private chosenThreat: ThreatType | null;
+  private shadowing = false;
   private mapWidth: number;
   private mapHeight: number;
 
@@ -105,6 +121,8 @@ export class GameState {
     armedTypeChanged: new Emitter(),
     overlayModeChanged: new Emitter(),
     targetHeightChanged: new Emitter(),
+    threatProfileChanged: new Emitter(),
+    shadowingChanged: new Emitter(),
   };
   private readonly anyChange = new Emitter<GameStateEventName>();
 
@@ -113,6 +131,9 @@ export class GameState {
     this.maxSensors = Math.max(0, Math.floor(options.maxSensors));
     this.mapWidth = options.mapWidthM;
     this.mapHeight = options.mapHeightM;
+    this.threatTypes = options.threatTypes ?? [];
+    this.chosenThreat =
+      this.threatTypes.find((threat) => threat.id === options.defaultThreatId) ?? this.threatTypes[0] ?? null;
   }
 
   // -------------------------------------------------------------------------
@@ -167,6 +188,21 @@ export class GameState {
   /** Viewshed target height above ground (m). */
   get targetHeightM(): number {
     return this.targetHeight;
+  }
+
+  /** Id of the chosen threat profile; null only when the catalogue is empty. */
+  get threatProfileId(): string | null {
+    return this.chosenThreat === null ? null : this.chosenThreat.id;
+  }
+
+  /** The chosen threat profile (what the coverage heatmap is computed for); null only when the catalogue is empty. */
+  get threatProfile(): ThreatType | null {
+    return this.chosenThreat;
+  }
+
+  /** True when the deterministic log-normal shadowing term is applied to links. Default false. */
+  get shadowingEnabled(): boolean {
+    return this.shadowing;
   }
 
   get mapWidthM(): number {
@@ -323,6 +359,26 @@ export class GameState {
     if (clampedM === this.targetHeight) return;
     this.targetHeight = clampedM;
     this.emit('targetHeightChanged', clampedM);
+  }
+
+  // -------------------------------------------------------------------------
+  // Threat profile and propagation settings
+  // -------------------------------------------------------------------------
+
+  /** Chooses the threat profile by id. Returns false (unchanged) for an id that is not in the catalogue. */
+  setThreatProfile(threatId: string): boolean {
+    const threat = this.threatTypes.find((candidate) => candidate.id === threatId);
+    if (threat === undefined) return false;
+    if (threat === this.chosenThreat) return true;
+    this.chosenThreat = threat;
+    this.emit('threatProfileChanged', threat.id);
+    return true;
+  }
+
+  setShadowingEnabled(enabled: boolean): void {
+    if (enabled === this.shadowing) return;
+    this.shadowing = enabled;
+    this.emit('shadowingChanged', enabled);
   }
 
   // -------------------------------------------------------------------------

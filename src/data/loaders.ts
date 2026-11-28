@@ -132,6 +132,7 @@ const SCENARIO_KEYS = [
   'defaultSeed',
   'maxSensors',
   'miscLossDb',
+  'defaultThreatId',
   'emitters',
 ] as const satisfies readonly (keyof Scenario)[];
 
@@ -605,7 +606,20 @@ function parseScenario(value: unknown, threats: readonly ThreatType[]): Scenario
     claimUnique(idUsedBy, emitter.id, SCENARIO_FILE, keyPath(path, 'id'), 'emitter ids');
     return emitter;
   });
-  return { name, defaultSeed, maxSensors, miscLossDb, emitters };
+  if (field(node, 'defaultThreatId') === undefined) {
+    // No default profile given: the UI starts with the first threat of the catalogue.
+    return { name, defaultSeed, maxSensors, miscLossDb, emitters };
+  }
+  const defaultThreatId = readId(node, 'defaultThreatId');
+  if (!threatsById.has(defaultThreatId)) {
+    failField(
+      node,
+      'defaultThreatId',
+      `${show(defaultThreatId)} does not match any id in ${THREATS_FILE} ` +
+        `(known ids: ${[...threatsById.keys()].join(', ')})`,
+    );
+  }
+  return { name, defaultSeed, maxSensors, miscLossDb, defaultThreatId, emitters };
 }
 
 // ---------------------------------------------------------------------------
@@ -639,7 +653,8 @@ function deepFreeze<T>(value: T): T {
  *    per class at least one band, bands sorted by ascending frequency and not
  *    overlapping (they may share an edge), gamma and A_max positive
  *  - scenario: seed an unsigned 32-bit integer, maxSensors >= 1, L_misc not
- *    negative, at least one emitter; each emitter references an existing threat
+ *    negative, defaultThreatId (optional) an existing threat id, at least one
+ *    emitter; each emitter references an existing threat
  *    id, sits inside the default map, has a known snap rule and, if it states a
  *    frequency, one inside its threat's range
  */

@@ -19,6 +19,7 @@ import { addOverlayFeature } from './ui/overlayPanel';
 import { addSensorFeature } from './ui/sensorPanel';
 import { Sidebar } from './ui/sidebar';
 import { StatusBar, connectStatusBar } from './ui/statusBar';
+import { addThreatFeature } from './ui/threatPanel';
 
 function requireElement(id: string): HTMLElement {
   const found = document.getElementById(id);
@@ -63,6 +64,8 @@ async function start(): Promise<void> {
     maxSensors: data.scenario.maxSensors,
     mapWidthM: mapWidthM(terrain),
     mapHeightM: mapHeightM(terrain),
+    threatTypes: data.threats,
+    defaultThreatId: data.scenario.defaultThreatId,
   });
   // One sim worker for the whole session; the context sends it every terrain.
   const sim = new SimClient();
@@ -83,6 +86,7 @@ async function start(): Promise<void> {
 
   sidebar.setTitle('EW Tactical', data.scenario.name);
   addSensorFeature(context);
+  addThreatFeature(context);
   addOverlayFeature(context);
   addMapSection(context);
   addTerrainSection(context);

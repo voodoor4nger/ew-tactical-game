@@ -3,7 +3,7 @@
  * (src/render/overlayColors.ts): pure logic behind the sensor and overlay panels.
  */
 import { describe, expect, it } from 'vitest';
-import type { SensorType } from '../src/data/types';
+import type { SensorType, ThreatType } from '../src/data/types';
 import { VIEWSHED_HIDDEN_RGBA, countVisibleCells, premultipliedRgba, viewshedToRgba } from '../src/render/overlayColors';
 import type { GameStateEventName } from '../src/ui/gameState';
 import { DEFAULT_TARGET_HEIGHT_M, GameState, normalizeAzimuthDeg } from '../src/ui/gameState';
@@ -34,6 +34,39 @@ const SENSOR_TYPES: readonly SensorType[] = [
 ];
 
 const MAP_SIZE_M = 15360;
+
+function threatType(id: string, nominalFreqMhz: number): ThreatType {
+  return {
+    id,
+    description: `${id} test profile`,
+    freqMinMhz: nominalFreqMhz - 10,
+    freqMaxMhz: nominalFreqMhz + 10,
+    nominalFreqMhz,
+    txPowerDbm: 37,
+    antennaGainDbi: 0,
+    antennaHeightM: 2,
+    airborne: false,
+    bandwidthHz: 25000,
+    hopping: null,
+  };
+}
+
+const THREAT_TYPES: readonly ThreatType[] = [
+  threatType('KESTREL-7', 59),
+  threatType('MAGPIE-3', 350),
+  threatType('HERON-12', 1300),
+];
+
+function createThreatState(defaultThreatId?: string, threatTypes: readonly ThreatType[] = THREAT_TYPES): GameState {
+  return new GameState({
+    sensorTypes: SENSOR_TYPES,
+    maxSensors: 4,
+    mapWidthM: MAP_SIZE_M,
+    mapHeightM: MAP_SIZE_M,
+    threatTypes,
+    defaultThreatId,
+  });
+}
 
 function createState(maxSensors = 4): GameState {
   return new GameState({ sensorTypes: SENSOR_TYPES, maxSensors, mapWidthM: MAP_SIZE_M, mapHeightM: MAP_SIZE_M });
@@ -314,5 +347,64 @@ describe('viewshed overlay colours', () => {
     expect(hidden[3]).toBeLessThan(230);
     expect(Math.max(hidden[0], hidden[1], hidden[2])).toBeLessThanOrEqual(hidden[3]);
     expect(countVisibleCells(raster)).toBe(6);
+  });
+});
+
+describe('GameState: threat profile and shadowing', () => {
+  it('starts with the scenario default profile, else with the first threat', () => {
+    expect(createThreatState('MAGPIE-3').threatProfileId).toBe('MAGPIE-3');
+    expect(createThreatState('MAGPIE-3').threatProfile).toBe(THREAT_TYPES[1]);
+    expect(createThreatState().threatProfileId).toBe('KESTREL-7');
+    // An id that is not in the catalogue falls back to the first threat.
+    expect(createThreatState('OSPREY-9').threatProfileId).toBe('KESTREL-7');
+    expect(createThreatState('MAGPIE-3').threatTypes).toBe(THREAT_TYPES);
+  });
+
+  it('has no profile without a catalogue', () => {
+    const state = createState();
+    expect(state.threatTypes).toEqual([]);
+    expect(state.threatProfileId).toBeNull();
+    expect(state.threatProfile).toBeNull();
+    expect(state.setThreatProfile('MAGPIE-3')).toBe(false);
+  });
+
+  it('changes the profile and emits once per real change', () => {
+    const state = createThreatState('MAGPIE-3');
+    const events = recordEvents(state);
+    const ids: string[] = [];
+    state.on('threatProfileChanged', (id) => ids.push(id));
+    expect(state.setThreatProfile('HERON-12')).toBe(true);
+    expect(state.threatProfile).toBe(THREAT_TYPES[2]);
+    expect(state.setThreatProfile('HERON-12')).toBe(true); // unchanged: no event
+    expect(state.setThreatProfile('OSPREY-9')).toBe(false); // unknown: no change, no event
+    expect(state.threatProfileId).toBe('HERON-12');
+    expect(ids).toEqual(['HERON-12']);
+    expect(events).toEqual(['threatProfileChanged']);
+  });
+
+  it('has shadowing off by default and emits when it is toggled', () => {
+    const state = createThreatState();
+    const events = recordEvents(state);
+    const values: boolean[] = [];
+    state.on('shadowingChanged', (enabled) => values.push(enabled));
+    expect(state.shadowingEnabled).toBe(false);
+    state.setShadowingEnabled(false);
+    state.setShadowingEnabled(true);
+    state.setShadowingEnabled(true);
+    expect(state.shadowingEnabled).toBe(true);
+    state.setShadowingEnabled(false);
+    expect(values).toEqual([true, false]);
+    expect(events).toEqual(['shadowingChanged', 'shadowingChanged']);
+  });
+
+  it('keeps sensors, selection and overlay settings when the profile or shadowing changes', () => {
+    const state = createThreatState('MAGPIE-3');
+    const sensor = state.addSensor('SENTRY-D', 100, 200, 45);
+    state.selectSensor(sensor!.id);
+    state.setOverlayMode('coverage');
+    state.setThreatProfile('KESTREL-7');
+    state.setShadowingEnabled(true);
+    expect(state.selectedSensor).toMatchObject({ id: 'S1', xM: 100, yM: 200, azimuthDeg: 45 });
+    expect(state.overlayMode).toBe('coverage');
   });
 });

@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import type { Station, Terrain } from '../src/data/types';
 import { computeLink } from '../src/rf/linkBudget';
 import type { CoverageBackend } from '../src/sim/coverage';
-import { CpuCoverageBackend, computeCoverage, coverageLinkOptions, coverageTxStation } from '../src/sim/coverage';
+import {
+  CpuCoverageBackend,
+  computeCoverage,
+  coverageLinkOptions,
+  coverageTxStation,
+  medianSnrLattice,
+} from '../src/sim/coverage';
 import { createSimHandler } from '../src/sim/handler';
 import type { CoverageRequest, RowsMessage, WorkerToMain } from '../src/sim/messages';
 import { latticePasses, paintLatticeRows, runProgressive } from '../src/sim/progressive';
@@ -177,6 +183,36 @@ describe('coverage on a small terrain', () => {
     expect(withMisc[index]).toBeCloseTo(plain[index] - 7, 4);
     expect(withGain[index]).toBeCloseTo(plain[index] + 6, 4);
     expect(countBitDifferences(withShadowing, plain)).toBeGreaterThan(45 * 34 * 0.9);
+  });
+
+  it('medianSnrLattice undoes the shadowing term on the cells of the lattice', async () => {
+    for (const { request } of requests) {
+      const shadowed = await computeCoverage(terrain, VEGETATION, { ...request, shadowingEnabled: true });
+      const plain = await computeCoverage(terrain, VEGETATION, { ...request, shadowingEnabled: false });
+
+      // Full resolution: every cell matches the shadowing-free raster (float32 rounding only).
+      const median = medianSnrLattice(shadowed, terrain, { ...request, shadowingEnabled: true }, 1);
+      let worstDb = 0;
+      let changedCells = 0;
+      for (let i = 0; i < plain.length; i += 1) {
+        worstDb = Math.max(worstDb, Math.abs(median[i] - plain[i]));
+        if (Math.abs(shadowed[i] - plain[i]) > 0.5) changedCells += 1;
+      }
+      expect(worstDb).toBeLessThan(1e-3);
+      // ... and shadowing really had moved most cells by more than that.
+      expect(changedCells).toBeGreaterThan(plain.length * 0.8);
+
+      // Stride 4: only the lattice cells are written, the rest of the output is left alone.
+      const out = new Float32Array(plain.length).fill(Number.NaN);
+      medianSnrLattice(shadowed, terrain, { ...request, shadowingEnabled: true }, 4, out);
+      for (let row = 0; row < 34; row += 1) {
+        for (let col = 0; col < 45; col += 1) {
+          const value = out[row * 45 + col];
+          if (row % 4 === 0 && col % 4 === 0) expect(value).toBeCloseTo(plain[row * 45 + col], 3);
+          else expect(Number.isNaN(value)).toBe(true);
+        }
+      }
+    }
   });
 
   it('builds the transmitter and the link options from the request', () => {

@@ -7,6 +7,7 @@
  * the lines are thin and anti-aliased rather than cell-shaped.
  */
 import type { Terrain } from '../data/types';
+import { SegmentBuffer, marchQuad } from './isolines';
 
 /** Vertical spacing of the contour lines (m). */
 export const CONTOUR_INTERVAL_M = 50;
@@ -27,30 +28,6 @@ export interface ContourSegments {
   readonly index: Float32Array;
 }
 
-/** Growable flat list of segment coordinates. */
-class SegmentBuffer {
-  private values = new Float32Array(1 << 16);
-  private length = 0;
-
-  push(x0: number, y0: number, x1: number, y1: number): void {
-    if (this.length + 4 > this.values.length) {
-      const grown = new Float32Array(this.values.length * 2);
-      grown.set(this.values);
-      this.values = grown;
-    }
-    const values = this.values;
-    values[this.length] = x0;
-    values[this.length + 1] = y0;
-    values[this.length + 2] = x1;
-    values[this.length + 3] = y1;
-    this.length += 4;
-  }
-
-  toArray(): Float32Array {
-    return this.values.slice(0, this.length);
-  }
-}
-
 /**
  * Marching squares over the elevation raster.
  *
@@ -58,7 +35,8 @@ class SegmentBuffer {
  * plateau lying exactly on a level (the flat water surface, for example)
  * produces no speckle: the line runs along the outside of the plateau only.
  * Crossing points are linearly interpolated along the quad edges; the two
- * ambiguous saddle cases are resolved with the mean of the four corners.
+ * ambiguous saddle cases are resolved with the mean of the four corners (the quad
+ * kernel is `marchQuad` in isolines.ts).
  *
  * @param elevationM       row-major elevation raster (m)
  * @param widthCells       raster width
@@ -81,9 +59,8 @@ export function computeContourSegments(
   for (let row = 0; row + 1 < heightCells; row += 1) {
     const northOffset = row * widthCells;
     const southOffset = northOffset + widthCells;
-    // Raster y of the two cell-centre rows bounding this quad row.
+    // Raster y of the northern cell-centre row of this quad row.
     const northY = row + 0.5;
-    const southY = row + 1.5;
     for (let col = 0; col + 1 < widthCells; col += 1) {
       const northWestM = elevationM[northOffset + col];
       const northEastM = elevationM[northOffset + col + 1];
@@ -105,62 +82,10 @@ export function computeContourSegments(
       if (firstLevel > lastLevel) continue;
 
       const westX = col + 0.5;
-      const eastX = col + 1.5;
       for (let level = firstLevel; level <= lastLevel; level += 1) {
         const levelM = level * intervalM;
         const out = level % indexEvery === 0 ? index : regular;
-
-        const mask =
-          (northWestM >= levelM ? 1 : 0) |
-          (northEastM >= levelM ? 2 : 0) |
-          (southEastM >= levelM ? 4 : 0) |
-          (southWestM >= levelM ? 8 : 0);
-        if (mask === 0 || mask === 15) continue;
-
-        // Crossing points on the four quad edges (only read where a crossing exists).
-        const northX = westX + (levelM - northWestM) / (northEastM - northWestM);
-        const southX = westX + (levelM - southWestM) / (southEastM - southWestM);
-        const westYCross = northY + (levelM - northWestM) / (southWestM - northWestM);
-        const eastYCross = northY + (levelM - northEastM) / (southEastM - northEastM);
-
-        switch (mask) {
-          case 1:
-          case 14:
-            out.push(westX, westYCross, northX, northY);
-            break;
-          case 2:
-          case 13:
-            out.push(northX, northY, eastX, eastYCross);
-            break;
-          case 3:
-          case 12:
-            out.push(westX, westYCross, eastX, eastYCross);
-            break;
-          case 4:
-          case 11:
-            out.push(eastX, eastYCross, southX, southY);
-            break;
-          case 6:
-          case 9:
-            out.push(northX, northY, southX, southY);
-            break;
-          case 7:
-          case 8:
-            out.push(westX, westYCross, southX, southY);
-            break;
-          default: {
-            // Saddles: 5 = NW and SE above, 10 = NE and SW above.
-            const centreAbove = (northWestM + northEastM + southEastM + southWestM) / 4 >= levelM;
-            const cutNorthEastAndSouthWest = (mask === 5) === centreAbove;
-            if (cutNorthEastAndSouthWest) {
-              out.push(northX, northY, eastX, eastYCross);
-              out.push(westX, westYCross, southX, southY);
-            } else {
-              out.push(westX, westYCross, northX, northY);
-              out.push(eastX, eastYCross, southX, southY);
-            }
-          }
-        }
+        marchQuad(northWestM, northEastM, southEastM, southWestM, levelM, westX, northY, out);
       }
     }
   }

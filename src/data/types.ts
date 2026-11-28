@@ -202,11 +202,24 @@ export interface LinkOptions {
   /** Maximum number of knife edges for the Deygout construction. Default 3. */
   maxDiffractionEdges?: number;
   /**
+   * External (man-made) noise environment, ITU-R P.372. Default 'none': the noise
+   * floor is thermal noise plus the receiver noise figure only.
+   */
+  externalNoise?: ExternalNoiseEnvironment;
+  /**
    * Optional reusable profile buffers. Pass one in hot loops (coverage) to avoid
    * allocating per call; `computeLink` grows or replaces it if it is too small.
    */
   workspace?: PathProfile;
 }
+
+/**
+ * External noise environment (ITU-R P.372 man-made noise curves):
+ *  - 'none'        no external noise
+ *  - 'rural'       Fa = 67.2 - 27.7 log10(f_MHz) dB
+ *  - 'quietRural'  Fa = 53.6 - 28.6 log10(f_MHz) dB
+ */
+export type ExternalNoiseEnvironment = 'none' | 'rural' | 'quietRural';
 
 /** One knife edge selected by the Deygout construction. */
 export interface DiffractionEdge {
@@ -274,8 +287,13 @@ export interface LinkResult {
   // --- results ------------------------------------------------------------
   /** Received power (dBm). */
   prDbm: number;
-  /** Receiver noise floor (dBm) = -174 + 10 log10(BW_Hz) + NF. */
+  /**
+   * Receiver noise floor (dBm) = -174 + 10 log10(BW_Hz) + NF, or with an external
+   * noise environment -174 + 10 log10(BW_Hz) + 10 log10(F_sys).
+   */
   noiseDbm: number;
+  /** External noise figure Fa (dB) at the link frequency. Present only when an environment other than 'none' is set. */
+  externalNoiseFaDb?: number;
   bandwidthHz: number;
   snrDb: number;
   /** Receiver's required SNR (dB), the Pd = 0.5 point. */

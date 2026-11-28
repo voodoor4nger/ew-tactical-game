@@ -19,6 +19,7 @@ const EXPECTED_FILES = [
   'fresnel.ts',
   'fspl.ts',
   'linkBudget.ts',
+  'noise.ts',
   'profile.ts',
   'shadowing.ts',
   'vegetation.ts',

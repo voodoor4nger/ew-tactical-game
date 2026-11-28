@@ -11,6 +11,7 @@ import { antennaGainDbi, bearingDeg } from './antenna';
 import { MAX_DEYGOUT_EDGES, deygoutDiffraction } from './diffraction';
 import { FRESNEL_CLEARANCE_THRESHOLD, minFresnelClearance } from './fresnel';
 import { fsplDb } from './fspl';
+import { externalNoiseFigureDb, systemNoiseFloorDbm } from './noise';
 import {
   DEFAULT_K_FACTOR,
   buildPathProfile,
@@ -197,10 +198,15 @@ export function computeLink(
     vegetationDb -
     shadowDb -
     miscLossDb;
-  const noiseDbm = noiseFloorDbm(bandwidthHz, noiseFigureDb);
+  // With no external noise this is exactly noiseFloorDbm(bandwidthHz, noiseFigureDb).
+  const externalNoise = opts.externalNoise ?? 'none';
+  const noiseDbm =
+    externalNoise === 'none'
+      ? noiseFloorDbm(bandwidthHz, noiseFigureDb)
+      : systemNoiseFloorDbm(bandwidthHz, noiseFigureDb, freqMhz, externalNoise);
   const snrDb = prDbm - noiseDbm;
 
-  return {
+  const result: LinkResult = {
     freqMhz,
     distM,
     slantDistM,
@@ -232,4 +238,6 @@ export function computeLink(
     minFresnelRatio,
     minFresnelDistM,
   };
+  if (externalNoise !== 'none') result.externalNoiseFaDb = externalNoiseFigureDb(freqMhz, externalNoise);
+  return result;
 }

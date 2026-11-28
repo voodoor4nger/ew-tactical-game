@@ -15,12 +15,15 @@ import { DEFAULT_MISSION_LENGTH_S, LinkCache, SimEngine } from '../sim/engine';
 import { buildMissionEmitters, defaultScenarioSeed } from '../sim/mission';
 import type { SpectrumSource } from '../spectrum/computeSpectrum';
 import type { AppContext } from '../ui/appContext';
+import { MissionState } from './missionState';
 
 /** Moving emitters get a fresh link at most this often (ms of mission time). */
 export const MOVING_LINK_REFRESH_MS = 500;
 
 export interface MissionRuntime {
   readonly engine: SimEngine;
+  /** Tracks (and later bearings and fixes) the player has built up. Reset with the mission. */
+  readonly state: MissionState;
   /** Enemy emitters first, then clutter. Replaced on every rebuild. */
   readonly emitters: readonly SimEmitter[];
   readonly scenarioSeed: number;
@@ -36,6 +39,7 @@ export function addMissionRuntime(context: AppContext, clutter: ClutterFile): Mi
   const { state, data } = context;
   const engine = new SimEngine(DEFAULT_MISSION_LENGTH_S);
   const linkCache = new LinkCache();
+  const missionState = new MissionState();
   const rebuilt = new EventEmitter<void>();
   const sensorVersions = new Map<string, number>();
   let emitters: SimEmitter[] = [];
@@ -46,6 +50,7 @@ export function addMissionRuntime(context: AppContext, clutter: ClutterFile): Mi
     emitters = buildMissionEmitters(state.emitters, data.threats, clutter.emitters, scenarioSeed, engine.missionLengthS);
     linkCache.clear();
     engine.reset();
+    missionState.reset();
     rebuilt.emit();
   };
 
@@ -99,6 +104,7 @@ export function addMissionRuntime(context: AppContext, clutter: ClutterFile): Mi
 
   const runtime: MissionRuntime = {
     engine,
+    state: missionState,
     get emitters() {
       return emitters;
     },
@@ -124,6 +130,8 @@ export function addMissionRuntime(context: AppContext, clutter: ClutterFile): Mi
       transmissions: emitter.schedule.length / 2,
     })),
     cache: { size: linkCache.size, hits: linkCache.hits, misses: linkCache.misses },
+    tracks: missionState.tracks,
+    selectedTrackId: missionState.selectedTrackId,
   }));
   return runtime;
 }

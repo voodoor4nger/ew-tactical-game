@@ -9,6 +9,7 @@ import type { AppContext } from '../ui/appContext';
 import { binFrequencyMhz, computeSpectrumTick } from './computeSpectrum';
 import { SPAN_PRESETS_MHZ, SPECTRUM_BIN_COUNT, clampTuning, sweepPlan } from './receiver';
 import type { DfCapability, ReceiverSpec, ReceiverTuning } from './receiver';
+import { isTrackActive, traceMedianDbm, trackBinRange } from './tracks';
 import {
   TICKS_PER_WATERFALL_ROW,
   WaterfallView,
@@ -142,7 +143,16 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
     labelled('Auto range', autoRange),
     labelled('Max hold', maxHoldToggle),
   );
-  header.append(title, receiverNote, controls, markerReadout);
+  const hopToggle = make('input', '');
+  hopToggle.type = 'checkbox';
+  hopToggle.id = 'spectrum-tag-hopper';
+  const tagButton = make('button', 'btn btn-primary spectrum-tag', 'Tag signal');
+  tagButton.type = 'button';
+  tagButton.id = 'spectrum-tag';
+  tagButton.disabled = true;
+  const tagGroup = make('div', 'spectrum-tag-group');
+  tagGroup.append(labelled('Hopper (tag the whole span)', hopToggle), tagButton);
+  header.append(title, receiverNote, controls, markerReadout, tagGroup);
 
   const body = make('div', 'spectrum-body');
   const traceCanvas = make('canvas', 'spectrum-trace');
@@ -157,7 +167,12 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
   const waterfall = new WaterfallView();
   waterfall.canvas.id = 'spectrum-waterfall';
   const emptyNote = make('div', 'spectrum-empty', 'Select a sensor to operate its receiver.');
-  body.append(traceCanvas, axis, waterfall.canvas);
+  // The waterfall with a band that marks the selected track on it.
+  const waterfallWrap = make('div', 'spectrum-waterfall-wrap');
+  const trackBand = make('div', 'spectrum-track-band');
+  trackBand.hidden = true;
+  waterfallWrap.append(waterfall.canvas, trackBand);
+  body.append(traceCanvas, axis, waterfallWrap);
   dock.append(header, body, emptyNote);
   // Under the map, above the status bar.
   mainElement.insertBefore(dock, context.statusBar.element);
@@ -224,8 +239,10 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
   const showMarker = (): void => {
     if (markerBin === null || tuning === null || Number.isNaN(trace[markerBin])) {
       markerReadout.textContent = 'Click a peak to place a marker';
+      tagButton.disabled = true;
       return;
     }
+    tagButton.disabled = false;
     markerReadout.textContent = `Marker ${formatMhz(binFrequencyMhz(tuning, markerBin))}  ${trace[markerBin].toFixed(1)} dBm`;
   };
 
@@ -235,6 +252,7 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
     body.hidden = !open;
     controls.hidden = !open;
     markerReadout.hidden = !open;
+    tagGroup.hidden = !open;
     emptyNote.hidden = open;
     if (sensor === null) {
       receiver = null;
@@ -272,6 +290,15 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
       trace,
     );
     ticksComputed += 1;
+    // Tracks that show on this trace were seen on the air just now.
+    const tracks = runtime.state.tracks;
+    if (tracks.length > 0) {
+      const medianDbm = traceMedianDbm(trace);
+      const timeS = tickIndex * engine.tickMs / 1000;
+      for (const track of tracks) {
+        if (isTrackActive(track, trace, tuning, liveBinRanges, medianDbm)) runtime.state.markTrackSeen(track.id, timeS);
+      }
+    }
     for (const [from, to] of liveBinRanges) {
       for (let bin = from; bin < to; bin += 1) {
         const level = trace[bin];
@@ -300,7 +327,16 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
   context.pixi.ticker.add(() => {
     if (!dirty || sensor === null) return;
     dirty = false;
-    drawTrace(traceCanvas, trace, maxHoldToggle.checked ? maxHold : null, refLevelDbm, markerBin, null, TRACE_STYLE);
+    const selectedTrack = runtime.state.selectedTrack;
+    const highlight = selectedTrack !== null && tuning !== null ? trackBinRange(selectedTrack, tuning) : null;
+    drawTrace(traceCanvas, trace, maxHoldToggle.checked ? maxHold : null, refLevelDbm, markerBin, highlight, TRACE_STYLE);
+    if (highlight === null) {
+      trackBand.hidden = true;
+    } else {
+      trackBand.hidden = false;
+      trackBand.style.left = `${(100 * highlight.fromBin) / SPECTRUM_BIN_COUNT}%`;
+      trackBand.style.width = `${Math.max(0.3, (100 * (highlight.toBin - highlight.fromBin + 1)) / SPECTRUM_BIN_COUNT)}%`;
+    }
     showMarker();
   });
 
@@ -369,6 +405,28 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
       }
     });
   }
+
+  tagButton.addEventListener('click', () => {
+    if (sensor === null || tuning === null || markerBin === null) return;
+    const current = state.getSensor(sensor.id);
+    if (current === undefined) return;
+    runtime.state.tagSignal({
+      trace,
+      tuning,
+      markerBin,
+      hopping: hopToggle.checked,
+      timeS: engine.timeS,
+      sensorId: sensor.id,
+      sources: runtime.sourcesFor(current),
+    });
+    hopToggle.checked = false;
+  });
+  runtime.state.on('trackSelectionChanged', () => {
+    dirty = true;
+  });
+  runtime.state.on('tracksChanged', () => {
+    dirty = true;
+  });
 
   state.on('selectionChanged', selectSensor);
   state.on('sensorRemoved', (removed) => {

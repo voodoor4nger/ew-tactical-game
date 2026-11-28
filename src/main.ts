@@ -12,6 +12,7 @@ import { Camera } from './render/camera';
 import { MapLayer } from './render/mapLayer';
 import { createScene } from './render/scene';
 import { SimClient } from './sim/client';
+import { addSignalList } from './spectrum/signalList';
 import { addSpectrumFeature } from './spectrum/spectrumPanel';
 import { generateTerrain } from './terrain/generate';
 import { mapHeightM, mapWidthM } from './terrain/sample';
@@ -106,6 +107,7 @@ async function start(): Promise<void> {
   addDetectionFeature(context);
   addLinkInspector(context);
   addThreatFeature(context);
+  addSignalList(context, mission);
   addOverlayFeature(context);
   addMapSection(context);
   addTerrainSection(context);

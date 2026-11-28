@@ -8,7 +8,7 @@ import type { AppContext } from '../ui/appContext';
 import type { MissionRuntime } from './missionRuntime';
 import type { TeamTask } from './tasks';
 import { enemyDfText } from './enemyDf';
-import { teamStatusText } from './teams';
+import { isOut, teamStatusText } from './teams';
 import { formatMissionClock } from './timeControls';
 
 /** Bands a team can be told to scan, limited later to what its receiver covers. */
@@ -173,18 +173,21 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
       const share = Math.min(1, team.exposure / sim.exposureSettings.threshold);
       // With an enemy DF network the meter shows how close the enemy's fix on the team is to being acted on.
       const found = sim.enemyDf === null ? `exposure ${Math.round(100 * share)}%` : enemyDfText(sim.enemyDfStatus(sensor.id));
-      row.status.textContent = `${teamStatusText(team, timeS)} · ${taskText(team.task)} · ${found}`;
+      const platform = sim.kitFor(sensor).platform;
+      const airborne =
+        platform === undefined || isOut(team) ? '' : ` · airborne, ${formatMissionClock(Math.max(0, platform.enduranceS - timeS))} left`;
+      row.status.textContent = `${teamStatusText(team, timeS)} · ${taskText(team.task)}${airborne} · ${found}`;
       row.root.classList.toggle('is-targeted', sim.enemyDf !== null && sim.enemyDfStatus(sensor.id).strikeInS !== null && !team.lost);
       row.meter.style.width = `${100 * share}%`;
       row.meter.classList.toggle('is-high', share >= 0.7);
       row.root.classList.toggle('is-jamming', team.task.kind === 'jam' && !team.lost);
-      row.root.classList.toggle('is-lost', team.lost);
+      row.root.classList.toggle('is-lost', isOut(team));
       row.root.classList.toggle('is-selected', state.selectedSensorId === sensor.id);
       if (moveArmedFor !== sensor.id && document.activeElement !== row.select) {
         const value = currentValue(team.task);
         if (row.select.value !== value) row.select.value = value;
       }
-      row.select.disabled = team.lost || team.moving;
+      row.select.disabled = isOut(team) || team.moving;
     }
     const track = runtime.state.selectedTrack;
     cueButton.setDisabled(state.selectedSensorId === null || track === null);
@@ -225,7 +228,12 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
     if (moveArmedFor === null || !event.insideMap || runtime.state.phase !== 'execute') return;
     const teamId = moveArmedFor;
     moveArmedFor = null;
-    if (sim.setTask(teamId, { kind: 'move', toXM: event.xM, toYM: event.yM })) cueNote.textContent = `${teamId} is moving; it sets up for ${runtime.settings.setupTimeS} s on arrival.`;
+    const flies = state.getSensor(teamId) !== undefined && sim.kitFor(state.getSensor(teamId)!).platform !== undefined;
+    if (sim.setTask(teamId, { kind: 'move', toXM: event.xM, toYM: event.yM })) {
+      cueNote.textContent = flies ? `${teamId} is flying there; it is on station as soon as it arrives.` : `${teamId} is moving; it sets up for ${runtime.settings.setupTimeS} s on arrival.`;
+    } else {
+      cueNote.textContent = flies ? `${teamId} cannot go there.` : `${teamId} cannot go there: teams stay on the friendly side of the FLOT.`;
+    }
     render();
   });
 

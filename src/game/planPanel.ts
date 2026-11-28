@@ -41,7 +41,11 @@ export function addPlanPanel(context: AppContext, runtime: MissionRuntime): void
         ? ''
         : `. Jammer: ${Math.round(10 ** ((receiver.jammer.txPowerDbm - 30) / 10))} W of noise, ` +
           `${receiver.jammer.spotBandwidthMhz} MHz spot or ${receiver.jammer.barrageBandwidthMhz} MHz barrage, ` +
-          `${receiver.antenna.kind === 'omni' ? 'all-round antenna' : `${receiver.antenna.beamwidthDeg} degree beam (turn it at the target)`}`);
+          `${receiver.antenna.kind === 'omni' ? 'all-round antenna' : `${receiver.antenna.beamwidthDeg} degree beam (turn it at the target)`}`) +
+      (receiver.platform === undefined
+        ? ''
+        : `. Drone: flies ${receiver.antennaHeightM} m above the ground at ${Math.round(receiver.platform.speedMps * 3.6)} km/h, ` +
+          `crosses the FLOT, no setup time, ${Math.round(receiver.platform.enduranceS / 60)} min endurance`);
     priceList.append(item);
   }
   const mastItem = document.createElement('li');
@@ -71,7 +75,9 @@ export function addPlanPanel(context: AppContext, runtime: MissionRuntime): void
       mast.checked = state.hasMast(sensor);
       mast.dataset.sensorId = sensor.id;
       // Disabled when locked, or when adding the mast would not fit the budget.
-      mast.disabled = state.placementLocked || (!mast.checked && kit.mast.costPoints > state.remainingPoints);
+      const flies = kit.receivers.find((receiver) => receiver.id === sensor.typeId)?.platform !== undefined;
+      mast.disabled = flies || state.placementLocked || (!mast.checked && kit.mast.costPoints > state.remainingPoints);
+      if (flies) label.title = 'A drone needs no mast: it flies.';
       mast.addEventListener('change', () => {
         if (!state.setMast(sensor.id, mast.checked)) mast.checked = state.hasMast(sensor);
       });

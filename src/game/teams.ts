@@ -18,6 +18,13 @@ export interface TeamStatus {
   readonly lost: boolean;
   /** Mission time of the team's last automatic bearing (s), for pacing a watch task. */
   readonly lastBearingS: number;
+  /** A drone whose endurance is used up: it has landed and plays no further part. */
+  readonly recovered?: boolean;
+}
+
+/** True when the team plays no further part: lost to the enemy, or a drone that has come down. */
+export function isOut(team: TeamStatus): boolean {
+  return team.lost || team.recovered === true;
 }
 
 export function newTeamStatus(teamId: string): TeamStatus {
@@ -26,12 +33,13 @@ export function newTeamStatus(teamId: string): TeamStatus {
 
 /** True when the team's receiver is working at `timeS`. */
 export function isReceiving(team: TeamStatus, timeS: number): boolean {
-  return !team.lost && !team.moving && timeS >= team.readyAtS;
+  return !isOut(team) && !team.moving && timeS >= team.readyAtS;
 }
 
 /** Short status text for the team panel. */
 export function teamStatusText(team: TeamStatus, timeS: number): string {
   if (team.lost) return 'lost';
+  if (team.recovered === true) return 'landed (endurance used up)';
   if (team.moving) return 'moving';
   if (timeS < team.readyAtS) return `setting up, ${Math.ceil(team.readyAtS - timeS)} s`;
   return 'ready';
@@ -52,6 +60,7 @@ export type MissionEventKind =
   | 'team-lost'
   | 'emitter-relocated'
   | 'emitter-overrun'
+  | 'air-recovered'
   | 'enemy-fix'
   | 'enemy-fire-missed'
   | 'jam-start'

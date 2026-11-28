@@ -28,6 +28,20 @@ export interface KitReceiver {
   readonly df: KitDf;
   /** Present on a jammer: the kit can radiate noise through its antenna. */
   readonly jammer?: KitJammer;
+  /** Present when the kit flies: a drone carrying the receiver (and jammer) as a pod. */
+  readonly platform?: KitPlatform;
+}
+
+/**
+ * An unmanned aircraft that carries the kit. It flies at the kit's `antennaHeightM`
+ * above the ground, crosses the forward line of own troops, needs no time to set up,
+ * and comes down when its endurance is used up.
+ */
+export interface KitPlatform {
+  readonly kind: 'air';
+  readonly speedMps: number;
+  /** Flight time from the start of the mission (s). */
+  readonly enduranceS: number;
 }
 
 /** The transmitter of a noise jammer. Its power is spread evenly over the chosen bandwidth. */
@@ -110,6 +124,12 @@ function parseDf(value: unknown, path: string): KitDf {
   };
 }
 
+function parsePlatform(value: unknown, path: string): KitPlatform {
+  const raw = record(value, path);
+  if (raw.kind !== 'air') fail(`${path}.kind`, "must be 'air'");
+  return { kind: 'air', speedMps: positive(raw.speedMps, `${path}.speedMps`), enduranceS: positive(raw.enduranceS, `${path}.enduranceS`) };
+}
+
 function parseJammer(value: unknown, path: string): KitJammer {
   const raw = record(value, path);
   const spotBandwidthMhz = positive(raw.spotBandwidthMhz, `${path}.spotBandwidthMhz`);
@@ -155,6 +175,7 @@ export function validateKit(raw: unknown): KitCatalogue {
       antenna: parseAntenna(item.antenna, `${path}.antenna`),
       df: parseDf(item.df, `${path}.df`),
       ...(item.jammer === undefined ? {} : { jammer: parseJammer(item.jammer, `${path}.jammer`) }),
+      ...(item.platform === undefined ? {} : { platform: parsePlatform(item.platform, `${path}.platform`) }),
     };
   });
   const mastRaw = record(file.mast, 'mast');

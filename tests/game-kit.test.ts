@@ -31,9 +31,15 @@ function newState(points = 100, maxSensors = 4): GameState {
 describe('kit catalogue', () => {
   it('holds the kit of the spec with its costs and receiver figures', () => {
     const byId = new Map(kit.receivers.map((receiver) => [receiver.id, receiver]));
-    expect([...byId.keys()]).toEqual(['SWEEP-W', 'SENTRY-D', 'VECTOR-DF', 'HAMMER-J', 'LANCE-J']);
+    expect([...byId.keys()]).toEqual(['SWEEP-W', 'SENTRY-D', 'VECTOR-DF', 'HAMMER-J', 'LANCE-J', 'KITE-EW']);
+    // One kit flies.
+    expect(kit.receivers.filter((receiver) => receiver.platform !== undefined).map((receiver) => receiver.id)).toEqual(['KITE-EW']);
+    expect(byId.get('KITE-EW')).toMatchObject({
+      costPoints: 45, antennaHeightM: 150, freqMinMhz: 100, df: { kind: 'instantaneous', sigmaMinDeg: 4 },
+      jammer: { txPowerDbm: 37 }, platform: { kind: 'air', speedMps: 25, enduranceS: 720 },
+    });
     // Only the jammers can transmit.
-    expect(kit.receivers.filter((receiver) => receiver.jammer !== undefined).map((receiver) => receiver.id)).toEqual(['HAMMER-J', 'LANCE-J']);
+    expect(kit.receivers.filter((receiver) => receiver.jammer !== undefined).map((receiver) => receiver.id)).toEqual(['HAMMER-J', 'LANCE-J', 'KITE-EW']);
     expect(byId.get('HAMMER-J')).toMatchObject({ costPoints: 30, df: { kind: 'none' }, antenna: { kind: 'omni' }, jammer: { txPowerDbm: 50, spotBandwidthMhz: 1, barrageBandwidthMhz: 20 } });
     expect(byId.get('LANCE-J')).toMatchObject({ costPoints: 25, freqMinMhz: 100, antenna: { kind: 'directional', gainDbi: 9 }, jammer: { txPowerDbm: 47 } });
     expect(jamBandwidthMhz(byId.get('HAMMER-J')!.jammer!, 'spot')).toBe(1);
@@ -65,6 +71,13 @@ describe('kit catalogue', () => {
     expect(() => validateKit(withJammer({ txPowerDbm: '50', spotBandwidthMhz: 1, barrageBandwidthMhz: 20 }))).toThrow(/jammer\.txPowerDbm/);
     expect(() => validateKit(withJammer({ txPowerDbm: 50, spotBandwidthMhz: 0, barrageBandwidthMhz: 20 }))).toThrow(/jammer\.spotBandwidthMhz/);
     expect(() => validateKit(withJammer('yes'))).toThrow(/jammer must be an object/);
+    const withPlatform = (platform: unknown): unknown => ({
+      ...kitJson,
+      receivers: kitJson.receivers.map((receiver, index) => (index === jammerAt ? { ...receiver, platform } : receiver)),
+    });
+    expect(() => validateKit(withPlatform({ kind: 'sea', speedMps: 5, enduranceS: 100 }))).toThrow(/platform\.kind must be 'air'/);
+    expect(() => validateKit(withPlatform({ kind: 'air', speedMps: 0, enduranceS: 100 }))).toThrow(/platform\.speedMps/);
+    expect(() => validateKit(withPlatform({ kind: 'air', speedMps: 20 }))).toThrow(/platform\.enduranceS/);
     const noRange = { ...kitJson, receivers: [{ ...kitJson.receivers[0], freqMaxMhz: 10 }] };
     expect(() => validateKit(noRange)).toThrow(/receivers\[0\]\.freqMaxMhz/);
     const badDf = { ...kitJson, receivers: [{ ...kitJson.receivers[2], df: { kind: 'instantaneous', sigmaMinDeg: 0, kDeg: 30 } }] };

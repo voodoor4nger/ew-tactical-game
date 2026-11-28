@@ -61,6 +61,7 @@ chosen threat profile would give that team.
 | `VECTOR-DF` | interferometer direction finder | 5 MHz, sweeps 100 MHz/s | instantaneous, 2 degrees at best | 35 |
 | `HAMMER-J` | noise jammer, 100 W, all-round antenna, 20 to 1500 MHz | 5 MHz | none | 30 |
 | `LANCE-J` | noise jammer, 50 W into a 9 dBi, 60 degree beam, 100 to 1500 MHz | 5 MHz | none | 25 |
+| `KITE-EW` | drone with an EW pod, 100 to 1500 MHz, 5 W jammer | 10 MHz, sweeps 200 MHz/s | instantaneous, 4 degrees at best | 45 |
 | `MAST-KIT` | mast extension | | | 10 |
 
 **Execute.** *Start mission* runs the clock (pause, 1x, 2x, 4x; 20 minutes). The
@@ -111,6 +112,18 @@ jammer is on the air all the time, so the enemy's direction finders fix it withi
 a minute or two (see below), and
 while it radiates, your own receivers in reach hear the jamming on that frequency,
 so bearings on the jammed signal get worse or stop.
+
+**The drone (prototype).** `KITE-EW` is a small unmanned aircraft with an EW pod: a
+receiver, a DF array and a 5 W jammer. It launches from where you place it and flies
+150 m above the ground, so terrain that hides a target from a hilltop team often does
+not hide it from the drone, and a few watts from close in and above do what 100 W
+cannot from behind a ridge. Its *Move* task takes it anywhere on the map at 90 km/h,
+across the FLOT, and it is on station the moment it arrives. The price: it does not
+cover the VHF band of the hopping nets, its bearings are coarser, it has 12 minutes
+of endurance from the start of the mission and then lands for good, and up there
+every enemy DF site hears whatever it transmits. A drone that is hit is shot down
+(a lost team), but a drone that flies on when the warning comes is not there any
+more when the fire arrives.
 
 **Enemy direction finding.** The enemy has DF sites of its own on the high ground.
 A team that only listens cannot be found. Every transmission can: each cue and each
@@ -208,6 +221,7 @@ the same mission.
 
 **Mission game**
 
+- **The drone is a prototype.** It is airborne from the start of the mission (no launch, no recovery, no return flight: it lands where its endurance runs out and its marker stays there), it holds a point instead of flying an orbit, it does not receive while it is in transit, it cannot be seen or shot at except through the enemy's direction finders, and weather, wind and the control link back to its crew are not modelled.
 - **Enemy DF is all-knowing about what it hears.** Every bearing a site takes is attributed to the right team, sites never confuse two transmitters, and moving discards the enemy's bearings at once. The enemy fires on a fix without confirming it, once per fix. Teams are found by their transmissions only: there is no visual or drone reconnaissance of a listening team.
 - **You see the enemy's picture.** The Teams panel shows the enemy's fix error on each team and the time until fire arrives, which no real team would know.
 - **Jamming targets the located station.** Jamming works on receivers, and a real receiver is silent. Here every target is a transceiver: the jamming is judged at the located emitter's own site, against a wanted signal given by the scenario as an SNR (`linkSnrDb`, 40 to 45 dB in "Ridgeline Watch") instead of a modelled far end of the link. The thresholds (degraded below the required SNR, disrupted 10 dB lower) are a game rule, not a modem model.
@@ -336,7 +350,7 @@ src/
              signalList
   df/        bearing, fix, gdop, lobDisplay (time to live), lobView
   game/      missionSim (the headless mission), missionState, missionRuntime, kit,
-             teams, tasks, enemyDf, exposure (the older meter, used when a scenario has
+             teams (ground teams and the drone), tasks, enemyDf, exposure (the older meter, used when a scenario has
              no DF sites), operation, objectives, objectivesPanel,
              scoring, threatCards,
              missions (the mission list and each mission's map),

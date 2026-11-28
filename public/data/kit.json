@@ -78,6 +78,23 @@
       "antenna": { "kind": "directional", "gainDbi": 9, "beamwidthDeg": 60, "frontToBackDb": 20 },
       "df": { "kind": "none" },
       "jammer": { "txPowerDbm": 47, "spotBandwidthMhz": 1, "barrageBandwidthMhz": 20 }
+    },
+    {
+      "id": "KITE-EW",
+      "role": "Drone with an EW pod: DF and a small jammer",
+      "costPoints": 45,
+      "freqMinMhz": 100,
+      "freqMaxMhz": 1500,
+      "ibwMhz": 10,
+      "rbwOptionsHz": [10000, 25000, 100000],
+      "maxSweepRateMhzPerS": 200,
+      "noiseFigureDb": 8,
+      "snrReqDb": 8,
+      "antennaHeightM": 150,
+      "antenna": { "kind": "omni", "gainDbi": 0 },
+      "df": { "kind": "instantaneous", "sigmaMinDeg": 4, "kDeg": 40 },
+      "jammer": { "txPowerDbm": 37, "spotBandwidthMhz": 1, "barrageBandwidthMhz": 20 },
+      "platform": { "kind": "air", "speedMps": 25, "enduranceS": 720 }
     }
   ],
   "mast": { "id": "MAST-KIT", "role": "Mast extension", "costPoints": 10, "extensionM": 6 }

@@ -61,7 +61,7 @@ import {
   relocationTarget,
 } from './tasks';
 import type { PossibleSignal, TeamTask } from './tasks';
-import { isReceiving, newTeamStatus } from './teams';
+import { isOut, isReceiving, newTeamStatus } from './teams';
 import type { MissionEvent, MissionEventKind, PendingCue, TeamStatus } from './teams';
 
 /** Moving emitters get a fresh link at most this often (ms of mission time). */
@@ -714,7 +714,7 @@ export class MissionSim {
   setTask(teamId: string, task: TeamTask): boolean {
     const sensor = this.state.getSensor(teamId);
     const status = this.team(teamId);
-    if (sensor === undefined || status.lost) return false;
+    if (sensor === undefined || isOut(status)) return false;
     const receiver = this.receiverFor(sensor);
     if (task.kind === 'watch') {
       const track = this.mission.getTrack(task.trackId);
@@ -755,9 +755,10 @@ export class MissionSim {
       }));
     } else if (task.kind === 'move') {
       if (!isInsideMap(this.terrain, task.toXM, task.toYM)) return false;
-      // Teams stay on the friendly side of the forward line of own troops.
+      // Teams stay on the friendly side of the forward line of own troops; a drone flies over it.
       const operation = this.settings.operation;
-      if (operation !== undefined && !isFriendlySide(operation, this.engine.timeS, task.toXM, task.toYM)) return false;
+      const flies = this.kitFor(sensor).platform?.kind === 'air';
+      if (!flies && operation !== undefined && !isFriendlySide(operation, this.engine.timeS, task.toXM, task.toYM)) return false;
       this.teamPositions.set(teamId, { xM: sensor.xM, yM: sensor.yM });
       this.teamStatus.set(teamId, { ...status, task, moving: true });
       this.stoppedJamming(teamId, status);
@@ -786,10 +787,10 @@ export class MissionSim {
    */
   sendCue(fromTeamId: string, trackId: string, toTeamIds: readonly string[]): number {
     const from = this.team(fromTeamId);
-    if (this.state.getSensor(fromTeamId) === undefined || from.lost || this.mission.getTrack(trackId) === undefined) return 0;
+    if (this.state.getSensor(fromTeamId) === undefined || isOut(from) || this.mission.getTrack(trackId) === undefined) return 0;
     let sent = 0;
     for (const toTeamId of toTeamIds) {
-      if (toTeamId === fromTeamId || this.state.getSensor(toTeamId) === undefined || this.team(toTeamId).lost) continue;
+      if (toTeamId === fromTeamId || this.state.getSensor(toTeamId) === undefined || isOut(this.team(toTeamId))) continue;
       this.cueCount += 1;
       const arrivesAtS = this.engine.timeS + cueDelayS(this.seed, toTeamId, this.cueCount);
       this.cues.push({ toTeamId, fromTeamId, trackId, arrivesAtS });
@@ -938,15 +939,27 @@ export class MissionSim {
 
     for (const sensor of this.state.sensors) {
       let status = this.team(sensor.id);
-      if (status.lost) continue;
+      if (isOut(status)) continue;
+      const platform = this.kitFor(sensor).platform;
+      // A drone comes down when its endurance is used up.
+      if (platform !== undefined && timeS >= platform.enduranceS) {
+        this.stoppedJamming(sensor.id, status);
+        this.teamStatus.set(sensor.id, { ...status, task: IDLE_TASK, moving: false, recovered: true });
+        this.enemyBearings.delete(sensor.id);
+        this.pendingStrikes.delete(sensor.id);
+        this.log('air-recovered', sensor.id, `${sensor.id} has used up its endurance and has landed`);
+        teamsDirty = true;
+        continue;
+      }
 
       if (status.task.kind === 'move') {
         const position = this.teamPositions.get(sensor.id) ?? { xM: sensor.xM, yM: sensor.yM };
-        const step = moveStep(position.xM, position.yM, status.task.toXM, status.task.toYM, TEAM_SPEED_MPS, dtS);
+        const step = moveStep(position.xM, position.yM, status.task.toXM, status.task.toYM, platform?.speedMps ?? TEAM_SPEED_MPS, dtS);
         this.teamPositions.set(sensor.id, { xM: step.xM, yM: step.yM });
         if (step.arrived || tickIndex % MOVE_UPDATE_TICKS === 0) this.state.relocateSensor(sensor.id, step.xM, step.yM);
         if (step.arrived) {
-          status = { ...status, task: IDLE_TASK, moving: false, readyAtS: timeS + this.settings.setupTimeS };
+          // A team on the ground has to set up again; a drone is on station as soon as it arrives.
+          status = { ...status, task: IDLE_TASK, moving: false, readyAtS: platform === undefined ? timeS + this.settings.setupTimeS : timeS };
           this.teamStatus.set(sensor.id, status);
           this.losShares.delete(sensor.id);
           teamsDirty = true;
@@ -1084,7 +1097,8 @@ export class MissionSim {
           {
             xM: sensor.xM,
             yM: sensor.yM,
-            antennaHeightM: OWN_RADIO.antennaHeightM,
+            // A drone relays from where it flies.
+            antennaHeightM: this.kitFor(sensor).platform === undefined ? OWN_RADIO.antennaHeightM : this.kitFor(sensor).antennaHeightM,
             antenna: { kind: 'omni', gainDbi: OWN_RADIO.antennaGainDbi },
             txPowerDbm: OWN_RADIO.txPowerDbm,
           },
@@ -1167,7 +1181,7 @@ export class MissionSim {
       this.enemyBearings.delete(teamId);
       const sensor = this.state.getSensor(teamId);
       const status = this.teamStatus.get(teamId);
-      if (sensor === undefined || status === undefined || status.lost) continue;
+      if (sensor === undefined || status === undefined || isOut(status)) continue;
       const position = this.teamPositions.get(teamId) ?? { xM: sensor.xM, yM: sensor.yM };
       const at = status.moving ? position : { xM: sensor.xM, yM: sensor.yM };
       const missM = Math.hypot(strike.xM - at.xM, strike.yM - at.yM);
@@ -1214,10 +1228,11 @@ export class MissionSim {
   }
 
   private enemyReaction(sensor: Readonly<PlacedSensor>, status: TeamStatus, timeS: number): void {
-    if ((this.enemyDf?.penalty ?? this.exposureSettings.penalty) === 'lost') {
+    // A drone that is hit is shot down, whatever the rule for teams on the ground.
+    if (this.kitFor(sensor).platform !== undefined || (this.enemyDf?.penalty ?? this.exposureSettings.penalty) === 'lost') {
       this.stoppedJamming(sensor.id, status);
       this.teamStatus.set(sensor.id, { ...status, lost: true, task: IDLE_TASK });
-      this.log('team-lost', sensor.id, `${sensor.id} was found by the enemy and is lost`);
+      this.log('team-lost', sensor.id, this.kitFor(sensor).platform !== undefined ? `${sensor.id} was shot down` : `${sensor.id} was found by the enemy and is lost`);
       return;
     }
     // Forced relocation: 1 to 1.5 km away, on land.

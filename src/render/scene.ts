@@ -6,7 +6,8 @@
  *       baseMap        hillshaded, land-cover tinted terrain image
  *       contours       contour-line sprite
  *       overlays       viewshed / coverage rasters (empty in milestone 1)
- *       markers        sensors, emitters, link lines (empty in milestone 1)
+ *       markers        sortable by z-index: link lines (-2), emitter markers (-1),
+ *                      sensor markers (0, selected 1)
  *
  * Everything under `world` is positioned in metres (+x east, +y south). A marker
  * that should keep a constant size on screen sets `scale.set(1 / camera.scale)`

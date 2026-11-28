@@ -27,6 +27,9 @@
   --color-danger: #ef5b5b;
   /* Player sensors: the marker colour on the map (render/sprites.ts) */
   --color-sensor: #62d9ff;
+  /* Enemy emitters: the marker colours on the map (render/emitterMarkers.ts) */
+  --color-threat: #ff8a3d;
+  --color-threat-dim: #b39a8c;
 
   /* Type */
   --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -564,6 +567,122 @@ body {
 .sensor-item-remove:hover:not(:disabled) {
   border-color: var(--color-danger);
   color: var(--color-danger);
+}
+
+/* ------------------------------------------------------------ detections */
+
+.detection-summary {
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.detection-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.detection-item {
+  padding: 5px var(--space-2);
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-threat);
+  border-radius: var(--radius);
+  background: var(--color-input);
+  cursor: pointer;
+}
+
+.detection-item:hover,
+.detection-item.is-highlighted {
+  border-color: var(--color-border-strong);
+  border-left-color: var(--color-threat);
+  background: var(--color-panel-raised);
+}
+
+.detection-item:focus-visible {
+  outline: 1px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.detection-item.is-selected {
+  border-color: var(--color-threat);
+  background: var(--color-panel-raised);
+}
+
+.detection-item-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-family: var(--font-mono);
+}
+
+.detection-item-label {
+  color: var(--color-threat);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.detection-item-tag {
+  flex: none;
+  color: var(--color-threat-dim);
+  font-size: var(--font-size-small);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.detection-item-detail,
+.detection-item-note {
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.detection-item-detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+
+.detection-item-detail:empty {
+  display: none;
+}
+
+.detection-item-value {
+  white-space: nowrap;
+}
+
+.detection-item-value:empty {
+  display: none;
+}
+
+.detection-item-value[data-field='sensor'] {
+  color: var(--color-sensor);
+  font-weight: 700;
+}
+
+.detection-item-note {
+  color: var(--color-text-faint);
+}
+
+/* Shown by the ground-truth toggle only: dimmed, dashed edge. */
+.detection-item.is-undetected {
+  border-left-color: var(--color-threat-dim);
+  border-style: dashed;
+  border-left-style: solid;
+}
+
+.detection-item.is-undetected .detection-item-label {
+  color: var(--color-threat-dim);
+}
+
+.detection-item.is-undetected .detection-item-value[data-field='sensor'] {
+  color: var(--color-text-muted);
 }
 
 /* ---------------------------------------------------------------- threat */

@@ -15,12 +15,27 @@
  * state is consistent, so a listener may read the whole store or call further
  * operations.
  *
- * Extending the store (detections, ground-truth toggle in later milestones): add
- * the field, a setter that compares and emits, and an entry in `GameStateEvents`.
+ * Emitters and detections. The store holds the scenario emitters resolved against
+ * the current terrain, the latest `DetectionState` and the ground-truth toggle, but
+ * it never computes them: the detection controller (src/ui/detectionController.ts)
+ * evaluates and calls `setEmitters` / `setDetections`. The store owns the one rule
+ * every view follows: an emitter is VISIBLE while a sensor detects it or while the
+ * ground-truth toggle is on (`isEmitterVisible`, `visibleEmitters`). A hidden
+ * emitter cannot be selected, and a selected one that becomes hidden is deselected.
+ *
+ * The current sensor / emitter pair (what the link inspector shows) is
+ * `state.selectedPair`: the selected sensor, the selected emitter and their entry in
+ * `state.detections`, or null unless both are selected. It can change with
+ * 'selectionChanged', 'emitterSelectionChanged' and 'detectionsChanged'.
+ *
+ * Extending the store: add the field, a setter that compares and emits, and an
+ * entry in `GameStateEvents`.
  */
-import type { PlacedSensor, SensorType, ThreatType } from '../data/types';
-import { Emitter } from '../render/emitter';
+import type { Emitter, PlacedSensor, SensorType, ThreatType } from '../data/types';
+import { Emitter as EventEmitter } from '../render/emitter';
 import type { Unsubscribe } from '../render/emitter';
+// Types only (erased at build time): the store never calls into the sim.
+import type { DetectionState, EmitterDetection, PairDetection } from '../sim/detection';
 
 export type OverlayMode = 'none' | 'viewshed' | 'coverage';
 
@@ -34,6 +49,17 @@ export type SensorChangeKind = 'move' | 'rotate';
 export interface SensorChange {
   readonly sensor: Readonly<PlacedSensor>;
   readonly change: SensorChangeKind;
+}
+
+/** The selected sensor together with the selected emitter: what the link inspector shows. */
+export interface SelectedPair {
+  readonly sensor: Readonly<PlacedSensor>;
+  readonly emitter: Emitter;
+  /**
+   * The pair's entry in `GameState.detections` (in band, link budget, detected);
+   * null when the stored detections do not cover the pair.
+   */
+  readonly detection: PairDetection | null;
 }
 
 /** Event name -> payload. */
@@ -54,6 +80,14 @@ export interface GameStateEvents {
   threatProfileChanged: string;
   /** The log-normal shadowing term was switched on (true) or off. */
   shadowingChanged: boolean;
+  /** The scenario emitters were resolved again (new terrain). 'detectionsChanged' always follows. */
+  emittersChanged: readonly Emitter[];
+  /** A new detection state was stored (after any change of sensors, emitters, terrain or shadowing). */
+  detectionsChanged: DetectionState;
+  /** The ground-truth (reveal all emitters) toggle was switched on (true) or off. */
+  groundTruthChanged: boolean;
+  /** Id of the selected emitter, or null. */
+  emitterSelectionChanged: string | null;
 }
 
 export type GameStateEventName = keyof GameStateEvents;
@@ -93,7 +127,7 @@ function sensorNumber(id: string): number {
   return Number(id.slice(1));
 }
 
-type EmitterMap = { [K in GameStateEventName]: Emitter<GameStateEvents[K]> };
+type EmitterMap = { [K in GameStateEventName]: EventEmitter<GameStateEvents[K]> };
 
 export class GameState {
   readonly maxSensors: number;
@@ -110,21 +144,30 @@ export class GameState {
   private targetHeight = DEFAULT_TARGET_HEIGHT_M;
   private chosenThreat: ThreatType | null;
   private shadowing = false;
+  private scenarioEmitters: readonly Emitter[] = [];
+  /** Before the first evaluation: no pairs, no emitters. */
+  private detectionState: DetectionState = { pairs: [], emitters: [] };
+  private groundTruth = false;
+  private selectedEmitterIdValue: string | null = null;
   private mapWidth: number;
   private mapHeight: number;
 
-  private readonly emitters: EmitterMap = {
-    sensorAdded: new Emitter(),
-    sensorRemoved: new Emitter(),
-    sensorChanged: new Emitter(),
-    selectionChanged: new Emitter(),
-    armedTypeChanged: new Emitter(),
-    overlayModeChanged: new Emitter(),
-    targetHeightChanged: new Emitter(),
-    threatProfileChanged: new Emitter(),
-    shadowingChanged: new Emitter(),
+  private readonly events: EmitterMap = {
+    sensorAdded: new EventEmitter(),
+    sensorRemoved: new EventEmitter(),
+    sensorChanged: new EventEmitter(),
+    selectionChanged: new EventEmitter(),
+    armedTypeChanged: new EventEmitter(),
+    overlayModeChanged: new EventEmitter(),
+    targetHeightChanged: new EventEmitter(),
+    threatProfileChanged: new EventEmitter(),
+    shadowingChanged: new EventEmitter(),
+    emittersChanged: new EventEmitter(),
+    detectionsChanged: new EventEmitter(),
+    groundTruthChanged: new EventEmitter(),
+    emitterSelectionChanged: new EventEmitter(),
   };
-  private readonly anyChange = new Emitter<GameStateEventName>();
+  private readonly anyChange = new EventEmitter<GameStateEventName>();
 
   constructor(options: GameStateOptions) {
     for (const sensorType of options.sensorTypes) this.sensorTypesById.set(sensorType.id, sensorType);
@@ -142,7 +185,7 @@ export class GameState {
 
   /** Subscribes to one kind of change. Returns the unsubscribe function. */
   on<K extends GameStateEventName>(event: K, listener: (payload: GameStateEvents[K]) => void): Unsubscribe {
-    return this.emitters[event].on(listener);
+    return this.events[event].on(listener);
   }
 
   /** Subscribes to every change; the listener gets the event name. Runs after the event's own listeners. */
@@ -205,6 +248,58 @@ export class GameState {
     return this.shadowing;
   }
 
+  /**
+   * The scenario emitters resolved against the current terrain, in scenario order:
+   * GROUND TRUTH, including the ones the player has not found. Views show
+   * `visibleEmitters` instead.
+   */
+  get emitters(): readonly Emitter[] {
+    return this.scenarioEmitters;
+  }
+
+  /** The latest detection state (every sensor / emitter pair and a summary per emitter). */
+  get detections(): DetectionState {
+    return this.detectionState;
+  }
+
+  /** True while the debug toggle "reveal all emitters" is on. Default false. */
+  get groundTruthEnabled(): boolean {
+    return this.groundTruth;
+  }
+
+  /** The emitters a view may show: the detected ones, or all of them while ground truth is on. */
+  get visibleEmitters(): readonly Emitter[] {
+    return this.scenarioEmitters.filter((emitter) => this.isEmitterVisible(emitter.id));
+  }
+
+  /** Number of emitters at least one sensor detects. */
+  get detectedEmitterCount(): number {
+    let count = 0;
+    for (const emitter of this.scenarioEmitters) {
+      if (this.emitterDetection(emitter.id)?.detected === true) count += 1;
+    }
+    return count;
+  }
+
+  get selectedEmitterId(): string | null {
+    return this.selectedEmitterIdValue;
+  }
+
+  get selectedEmitter(): Emitter | null {
+    return this.selectedEmitterIdValue === null ? null : (this.getEmitter(this.selectedEmitterIdValue) ?? null);
+  }
+
+  /**
+   * The current sensor / emitter pair: the selected sensor, the selected emitter
+   * and their detection entry. null unless both a sensor and an emitter are selected.
+   */
+  get selectedPair(): SelectedPair | null {
+    const sensor = this.selectedSensor;
+    const emitter = this.selectedEmitter;
+    if (sensor === null || emitter === null) return null;
+    return { sensor, emitter, detection: this.pairDetection(sensor.id, emitter.id) ?? null };
+  }
+
   get mapWidthM(): number {
     return this.mapWidth;
   }
@@ -215,6 +310,29 @@ export class GameState {
 
   getSensor(id: string): Readonly<PlacedSensor> | undefined {
     return this.placed.find((sensor) => sensor.id === id);
+  }
+
+  getEmitter(id: string): Emitter | undefined {
+    return this.scenarioEmitters.find((emitter) => emitter.id === id);
+  }
+
+  /** The per-emitter summary of the stored detections, or undefined when they do not cover the emitter. */
+  emitterDetection(emitterId: string): EmitterDetection | undefined {
+    return this.detectionState.emitters.find((entry) => entry.emitterId === emitterId);
+  }
+
+  /** The stored detection entry of a sensor / emitter pair, or undefined. */
+  pairDetection(sensorId: string, emitterId: string): PairDetection | undefined {
+    return this.detectionState.pairs.find((pair) => pair.sensorId === sensorId && pair.emitterId === emitterId);
+  }
+
+  /**
+   * True when a view may show the emitter: it exists and either a sensor detects it
+   * or ground truth is on. Everything else about a hidden emitter stays out of the UI.
+   */
+  isEmitterVisible(emitterId: string): boolean {
+    if (this.getEmitter(emitterId) === undefined) return false;
+    return this.groundTruth || this.emitterDetection(emitterId)?.detected === true;
   }
 
   /** Catalogue entry of a sensor type id. */
@@ -382,6 +500,58 @@ export class GameState {
   }
 
   // -------------------------------------------------------------------------
+  // Emitters and detections
+  // -------------------------------------------------------------------------
+
+  /**
+   * Replaces the emitters together with the detection state evaluated for them (one
+   * step, so no listener sees new emitters with old detections). Emits
+   * 'emittersChanged', then 'detectionsChanged', then 'emitterSelectionChanged'
+   * (null) when the selected emitter is gone or hidden now.
+   */
+  setEmitters(emitters: readonly Emitter[], detections: DetectionState): void {
+    this.scenarioEmitters = [...emitters];
+    this.detectionState = detections;
+    const deselected = this.dropHiddenEmitterSelection();
+    this.emit('emittersChanged', this.scenarioEmitters);
+    this.emit('detectionsChanged', detections);
+    if (deselected) this.emit('emitterSelectionChanged', null);
+  }
+
+  /**
+   * Stores a new detection state for the current sensors and emitters. Always emits
+   * 'detectionsChanged' (the controller only evaluates when an input changed), then
+   * 'emitterSelectionChanged' (null) when the selected emitter is hidden now.
+   */
+  setDetections(detections: DetectionState): void {
+    this.detectionState = detections;
+    const deselected = this.dropHiddenEmitterSelection();
+    this.emit('detectionsChanged', detections);
+    if (deselected) this.emit('emitterSelectionChanged', null);
+  }
+
+  /** Switches the ground-truth toggle. Switching it off deselects an emitter no sensor detects. */
+  setGroundTruthEnabled(enabled: boolean): void {
+    if (enabled === this.groundTruth) return;
+    this.groundTruth = enabled;
+    const deselected = this.dropHiddenEmitterSelection();
+    this.emit('groundTruthChanged', enabled);
+    if (deselected) this.emit('emitterSelectionChanged', null);
+  }
+
+  /**
+   * Selects a visible emitter, or clears the emitter selection with null. Returns
+   * false (unchanged) for an unknown id and for an emitter that is hidden.
+   */
+  selectEmitter(id: string | null): boolean {
+    if (id !== null && !this.isEmitterVisible(id)) return false;
+    if (id === this.selectedEmitterIdValue) return true;
+    this.selectedEmitterIdValue = id;
+    this.emit('emitterSelectionChanged', id);
+    return true;
+  }
+
+  // -------------------------------------------------------------------------
   // Map
   // -------------------------------------------------------------------------
 
@@ -407,12 +577,20 @@ export class GameState {
     return clamp(yM, 0, this.mapHeight);
   }
 
+  /** Clears the emitter selection when that emitter is not visible. Returns true when it did. */
+  private dropHiddenEmitterSelection(): boolean {
+    const selectedId = this.selectedEmitterIdValue;
+    if (selectedId === null || this.isEmitterVisible(selectedId)) return false;
+    this.selectedEmitterIdValue = null;
+    return true;
+  }
+
   private findMutable(id: string): PlacedSensor | undefined {
     return this.placed.find((sensor) => sensor.id === id);
   }
 
   private emit<K extends GameStateEventName>(event: K, payload: GameStateEvents[K]): void {
-    this.emitters[event].emit(payload);
+    this.events[event].emit(payload);
     this.anyChange.emit(event);
   }
 }

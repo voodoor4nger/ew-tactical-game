@@ -215,8 +215,10 @@ class SensorMarker {
   }
 
   destroy(): void {
-    // Children included: the graphics contexts and the label's text texture go too.
-    this.root.destroy({ children: true });
+    // Children and their graphics contexts included (`context: true`: otherwise PixiJS keeps a
+    // destroyed Graphics' context and its GPU geometry until the renderer's garbage collector
+    // gets to it); the label's text texture goes with the Text.
+    this.root.destroy({ children: true, context: true });
   }
 }
 

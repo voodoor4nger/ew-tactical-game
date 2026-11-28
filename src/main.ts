@@ -12,6 +12,8 @@ import { SimClient } from './sim/client';
 import { generateTerrain } from './terrain/generate';
 import { mapHeightM, mapWidthM } from './terrain/sample';
 import { createAppContext, installDebugHandle } from './ui/appContext';
+import { addDetectionController } from './ui/detectionController';
+import { addDetectionFeature } from './ui/detectionPanel';
 import { showFatalError } from './ui/fatalError';
 import { GameState } from './ui/gameState';
 import { addMapSection, addTerrainSection } from './ui/mapControls';
@@ -84,8 +86,13 @@ async function start(): Promise<void> {
     state.setMapSize(mapWidthM(changed), mapHeightM(changed));
   });
 
+  // Next in line: the scenario emitters and the detections are in the state before
+  // any feature's own terrain listener runs.
+  addDetectionController(context);
+
   sidebar.setTitle('EW Tactical', data.scenario.name);
   addSensorFeature(context);
+  addDetectionFeature(context);
   addThreatFeature(context);
   addOverlayFeature(context);
   addMapSection(context);

@@ -14,13 +14,14 @@
  *   }
  */
 import type { Application } from 'pixi.js';
-import type { GameData, Terrain } from '../data/types';
+import type { Emitter as ScenarioEmitter, GameData, Terrain } from '../data/types';
 import type { Camera } from '../render/camera';
 import { Emitter } from '../render/emitter';
 import type { Unsubscribe } from '../render/emitter';
 import type { MapLayer } from '../render/mapLayer';
 import type { Scene } from '../render/scene';
 import type { SimClient } from '../sim/client';
+import type { DetectionState } from '../sim/detection';
 import type { GameState } from './gameState';
 import type { Sidebar } from './sidebar';
 import type { StatusBar } from './statusBar';
@@ -140,6 +141,10 @@ export interface DebugHandle {
   readonly pixi: Application;
   readonly scene: Scene;
   readonly state: GameState;
+  /** Ground truth: every scenario emitter on the current terrain (`state.emitters`). */
+  readonly emitters: readonly ScenarioEmitter[];
+  /** The current detection state (`state.detections`). */
+  readonly detections: DetectionState;
   readonly sim: SimClient;
   /** Read-outs registered with `context.addDebugProbe`, by name. */
   readonly probes: Readonly<Record<string, () => unknown>>;
@@ -163,6 +168,12 @@ export function installDebugHandle(context: AppContext): void {
     pixi: context.pixi,
     scene: context.scene,
     state: context.state,
+    get emitters(): readonly ScenarioEmitter[] {
+      return context.state.emitters;
+    },
+    get detections(): DetectionState {
+      return context.state.detections;
+    },
     sim: context.sim,
     probes: context.debugProbes,
   };

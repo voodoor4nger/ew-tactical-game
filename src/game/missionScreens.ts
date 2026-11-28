@@ -1,0 +1,224 @@
+/**
+ * The mission's full-screen panels: the brief (mission text, the supported
+ * operation, threat cards), the threat-card viewer that can be opened at any time,
+ * and the debrief (score per target, misidentifications, exposure events).
+ */
+import type { AppContext } from '../ui/appContext';
+import type { MissionRuntime } from './missionRuntime';
+import type { MissionScore, TargetScore } from './scoring';
+import type { ThreatCard } from './threatCards';
+import { formatMissionClock } from './timeControls';
+
+function make<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
+  const element = document.createElement(tag);
+  if (className !== '') element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+/** One threat card as a DOM element. */
+export function threatCardElement(card: ThreatCard): HTMLElement {
+  const root = make('article', 'threat-card');
+  root.dataset.threatId = card.threatId;
+  const head = make('header', 'threat-card-head');
+  head.append(make('h3', 'threat-card-name', card.name), make('span', 'threat-card-priority', `${card.priority} pts`));
+  const picture = make('div', 'threat-card-picture', card.hopping ? 'HOPPER' : card.signalType.split(' ')[0].toUpperCase());
+  picture.setAttribute('aria-hidden', 'true');
+  const facts = make('dl', 'threat-card-facts');
+  const fact = (name: string, value: string): void => {
+    facts.append(make('dt', '', name), make('dd', '', value));
+  };
+  fact('Role', card.role);
+  fact('Band', card.band);
+  fact('Signal', card.signalType);
+  fact('Bandwidth', card.bandwidth);
+  fact('Hopping', card.hopping ? 'yes' : 'no');
+  fact('Behaviour', card.behavior);
+  fact('Equipment', card.equipment);
+  fact('How to find it', card.howToFind);
+  root.append(head, picture, facts);
+  return root;
+}
+
+/** "H+05:00" */
+export function hourText(timeS: number): string {
+  return `H+${formatMissionClock(timeS)}`;
+}
+
+/** One row of the debrief table as plain strings (also used by tests). */
+export function debriefRow(target: TargetScore): string[] {
+  return [
+    target.label,
+    `${target.priority}`,
+    !target.found ? 'not found' : target.fixId === null ? 'found, no fix nominated' : `${target.fixId} at ${hourText(target.nominatedAtS ?? 0)}`,
+    target.missM === null ? '–' : `${Math.round(target.missM)} m`,
+    target.ellipseAreaKm2 === null ? '–' : `${target.ellipseAreaKm2.toFixed(2)} km²`,
+    target.fixId === null ? '–' : target.insideEllipse ? 'yes' : 'no',
+    target.firstBearingS === null ? '–' : hourText(target.firstBearingS),
+    target.deadlineS === null ? 'none' : hourText(target.deadlineS),
+    target.fixId === null ? '–' : target.onTime ? 'on time' : 'late',
+    target.points.toFixed(1),
+  ];
+}
+
+export const DEBRIEF_COLUMNS: readonly string[] = [
+  'Target', 'Priority', 'Result', 'Miss', '95 % ellipse', 'Truth inside', 'First bearing', 'Deadline', 'Timing', 'Points',
+];
+
+export interface MissionScreens {
+  showBrief(): void;
+  showThreatCards(): void;
+  showDebrief(): void;
+  close(): void;
+  readonly isOpen: boolean;
+}
+
+export function addMissionScreens(context: AppContext, runtime: MissionRuntime, cards: readonly ThreatCard[]): MissionScreens {
+  const overlay = make('div', 'modal-overlay');
+  overlay.id = 'mission-modal';
+  overlay.hidden = true;
+  const panel = make('div', 'modal-panel');
+  const header = make('header', 'modal-header');
+  const title = make('h2', 'modal-title');
+  const closeButton = make('button', 'btn modal-close', '×');
+  closeButton.type = 'button';
+  closeButton.id = 'modal-close';
+  closeButton.title = 'Close';
+  header.append(title, closeButton);
+  const body = make('div', 'modal-body');
+  const footer = make('footer', 'modal-footer');
+  panel.append(header, body, footer);
+  overlay.append(panel);
+  document.body.append(overlay);
+
+  const close = (): void => {
+    overlay.hidden = true;
+  };
+  closeButton.addEventListener('click', close);
+  overlay.addEventListener('pointerdown', (event) => {
+    if (event.target === overlay) close();
+  });
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !overlay.hidden) {
+      event.stopPropagation();
+      close();
+    }
+  }, true);
+
+  const open = (heading: string): void => {
+    title.textContent = heading;
+    body.replaceChildren();
+    footer.replaceChildren();
+    overlay.hidden = false;
+  };
+  const button = (text: string, onClick: () => void, primary = false): HTMLButtonElement => {
+    const element = make('button', primary ? 'btn btn-primary' : 'btn', text);
+    element.type = 'button';
+    element.addEventListener('click', onClick);
+    return element;
+  };
+  const cardGrid = (): HTMLElement => {
+    const grid = make('div', 'threat-card-grid');
+    for (const card of cards) grid.append(threatCardElement(card));
+    return grid;
+  };
+
+  const showThreatCards = (): void => {
+    open('Threat cards');
+    body.append(
+      make('p', 'modal-text', 'What is known about the enemy systems. Bands and behaviour only: frequencies and positions are for you to find.'),
+      cardGrid(),
+    );
+    footer.append(button('Close', close, true));
+  };
+
+  const showBrief = (): void => {
+    const { settings } = runtime;
+    const operation = settings.operation;
+    open(operation?.name ?? context.data.scenario.name);
+    if (settings.briefing !== undefined) body.append(make('p', 'modal-text modal-lead', settings.briefing));
+    if (operation !== undefined) {
+      const section = make('section', 'modal-section');
+      section.append(make('h3', 'modal-subtitle', `Supported manoeuvre: ${operation.unitName} (${operation.echelon === 'BN' ? 'battalion' : 'brigade'})`));
+      section.append(make('p', 'modal-text', operation.summary));
+      const list = make('ul', 'modal-list');
+      const moveStart = operation.flot.find((frame, index) => index + 1 < operation.flot.length && frame.line.some((point, i) => point.yM !== operation.flot[index + 1].line[i].yM || point.xM !== operation.flot[index + 1].line[i].xM));
+      list.append(
+        make('li', '', `The blue line on the map is the FLOT. Teams can only be placed, and later moved, on the friendly side of it.`),
+        make('li', '', `The advance starts at ${hourText(moveStart?.timeS ?? 0)} and reaches ${operation.objective.name} at ${hourText(operation.flot[operation.flot.length - 1].timeS)}.`),
+        make('li', '', `A fix supports the attack when you report it before the FLOT comes within ${(operation.supportDistanceM / 1000).toFixed(1)} km of that emitter. Later fixes score less.`),
+        make('li', '', 'Positions the battalion overruns go off the air.'),
+      );
+      section.append(list);
+      body.append(section);
+    }
+    const kitSection = make('section', 'modal-section');
+    kitSection.append(
+      make('h3', 'modal-subtitle', 'Your force'),
+      make('p', 'modal-text', `${settings.budgetPoints} points for up to ${settings.maxTeams} teams. Mission length ${formatMissionClock(settings.missionLengthS)}. A team that moves needs ${Math.round(settings.setupTimeS / 60)} min to set up again.`),
+    );
+    body.append(kitSection, make('h3', 'modal-subtitle', 'Threat cards'), cardGrid());
+    footer.append(button(runtime.state.phase === 'brief' ? 'Begin planning' : 'Close', () => {
+      if (runtime.state.phase === 'brief') runtime.state.setPhase('plan');
+      close();
+    }, true));
+  };
+
+  const showDebrief = (): void => {
+    const score: MissionScore = runtime.sim.score(cards);
+    open('Debrief');
+    const summary = make('div', 'debrief-summary');
+    summary.id = 'debrief-summary';
+    summary.append(
+      make('div', 'debrief-total', `${score.total.toFixed(1)} / ${score.maxPoints} points`),
+      make('div', 'debrief-line', `${score.targetsFixed} of ${score.targets.length} targets fixed (truth inside the 95 % ellipse), ${score.targetsFound} found. Mission time ${formatMissionClock(runtime.engine.timeS)}.`),
+    );
+    const table = make('table', 'debrief-table');
+    table.id = 'debrief-table';
+    const headRow = make('tr', '');
+    for (const column of DEBRIEF_COLUMNS) headRow.append(make('th', '', column));
+    const thead = make('thead', '');
+    thead.append(headRow);
+    const tbody = make('tbody', '');
+    for (const target of score.targets) {
+      const row = make('tr', target.insideEllipse ? 'is-hit' : target.fixId !== null ? 'is-miss' : '');
+      for (const cell of debriefRow(target)) row.append(make('td', '', cell));
+      tbody.append(row);
+    }
+    table.append(thead, tbody);
+    const penalties = make('ul', 'modal-list');
+    penalties.id = 'debrief-penalties';
+    const settings = runtime.settings.scoring;
+    for (const wrong of score.misidentifications) {
+      penalties.append(make('li', '', `${wrong.trackId} was ${wrong.truthLabel} but identified as ${wrong.identity}: −${settings?.misidentificationPenalty ?? 10}`));
+    }
+    if (score.forcedRelocations > 0) penalties.append(make('li', '', `${score.forcedRelocations} forced relocation(s): −${score.forcedRelocations * (settings?.forcedRelocationPenalty ?? 5)}`));
+    if (score.lostTeams > 0) penalties.append(make('li', '', `${score.lostTeams} team(s) lost: −${score.lostTeams * (settings?.lostTeamPenalty ?? 20)}`));
+    if (penalties.children.length === 0) penalties.append(make('li', '', 'No penalties.'));
+    const events = make('ul', 'modal-list debrief-events');
+    for (const event of runtime.sim.events) events.append(make('li', '', `${hourText(event.timeS)} ${event.text}`));
+    body.append(
+      summary,
+      table,
+      make('h3', 'modal-subtitle', `Penalties (−${score.penaltyPoints})`),
+      penalties,
+      make('h3', 'modal-subtitle', 'Mission log'),
+      events,
+      make('p', 'modal-text', 'The map now shows the true emitter positions with every bearing and every fix ellipse of the mission. Close this panel to look at it.'),
+    );
+    footer.append(button('View the map', close), button('Back to planning', () => {
+      close();
+      runtime.backToPlan();
+    }, true));
+  };
+
+  return {
+    showBrief,
+    showThreatCards,
+    showDebrief,
+    close,
+    get isOpen() {
+      return !overlay.hidden;
+    },
+  };
+}

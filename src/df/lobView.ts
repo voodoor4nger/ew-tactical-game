@@ -52,7 +52,9 @@ export function addLobFeature(context: AppContext, runtime: MissionRuntime): Lob
     const timeS = runtime.engine.timeS;
     const selected = runtime.state.selectedTrackId;
     // A watching team adds a bearing every few seconds: draw the recent ones, and all of the selected track.
-    const shown = runtime.state.lobs.filter((lob) => timeS - lob.timeS <= LOB_FADE_S || lob.trackId === selected);
+    // In the debrief the whole mission is on the map.
+    const all = runtime.state.phase === 'debrief';
+    const shown = runtime.state.lobs.filter((lob) => all || timeS - lob.timeS <= LOB_FADE_S || lob.trackId === selected);
     layer.setLobs(shown.map((lob) => lobDrawSpec(lob, timeS, selected)));
   };
   const renderFixes = (): void => {
@@ -62,6 +64,7 @@ export function addLobFeature(context: AppContext, runtime: MissionRuntime): Lob
   renderFixes();
   runtime.state.on('lobsChanged', render);
   runtime.state.on('trackSelectionChanged', render);
+  runtime.state.on('phaseChanged', render);
   // Ageing: once a second of mission time is plenty.
   runtime.engine.onTick((tickIndex) => {
     if (tickIndex % 20 === 0 && runtime.state.lobs.length > 0) render();

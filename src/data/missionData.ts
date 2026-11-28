@@ -6,6 +6,8 @@ import { validateClutter } from '../sim/clutter';
 import type { ClutterFile } from '../sim/clutter';
 import { validateKit } from '../game/kit';
 import type { KitCatalogue } from '../game/kit';
+import { validateThreatCards } from '../game/threatCards';
+import type { ThreatCard } from '../game/threatCards';
 
 async function fetchJson(fileName: string, baseUrl: string): Promise<unknown> {
   const base = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
@@ -24,4 +26,8 @@ export async function loadClutter(baseUrl: string = import.meta.env.BASE_URL): P
 
 export async function loadKit(baseUrl: string = import.meta.env.BASE_URL): Promise<KitCatalogue> {
   return validateKit(await fetchJson('kit.json', baseUrl));
+}
+
+export async function loadThreatCards(threatIds: readonly string[], baseUrl: string = import.meta.env.BASE_URL): Promise<ThreatCard[]> {
+  return validateThreatCards(await fetchJson('threatCards.json', baseUrl), threatIds);
 }

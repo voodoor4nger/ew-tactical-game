@@ -37,6 +37,7 @@ import type {
   VegetationTable,
   MissionSettings,
 } from './types';
+import { parseBriefing, parseChance, parseExposure, parseOperation, parsePaths, parseScoring } from './missionSchema';
 
 /** The parsed but unchecked contents of the four catalogue files. */
 export interface RawGameData {
@@ -128,7 +129,7 @@ const VEGETATION_BAND_KEYS = [
   'aMaxDb',
 ] as const satisfies readonly (keyof VegetationBand)[];
 
-const MISSION_KEYS = ['budgetPoints', 'maxTeams', 'missionLengthS', 'setupTimeS', 'externalNoise', 'seed'] as const;
+const MISSION_KEYS = ['budgetPoints', 'maxTeams', 'missionLengthS', 'setupTimeS', 'externalNoise', 'seed', 'operation', 'briefing', 'exposure', 'scoring', 'relocationChance', 'paths'] as const;
 
 const SCENARIO_KEYS = [
   'version',
@@ -601,14 +602,23 @@ function parseEmitter(
 /** Highest scenario schema version this build reads. Version 1 has no `mission` block. */
 export const SCENARIO_SCHEMA_VERSION = 2;
 
-function parseMission(value: unknown): MissionSettings {
+function parseMission(value: unknown, emitterIds: ReadonlySet<string>): MissionSettings {
   const node = openObject(SCENARIO_FILE, 'mission', value, MISSION_KEYS);
   const externalNoise = readString(node, 'externalNoise');
   if (externalNoise !== 'none' && externalNoise !== 'rural' && externalNoise !== 'quietRural') {
     failField(node, 'externalNoise', `must be 'none', 'rural' or 'quietRural', got ${show(externalNoise)}`);
   }
   const seedValue = field(node, 'seed');
+  const operationValue = field(node, 'operation');
   return {
+    ...(operationValue === undefined ? {} : { operation: parseOperation(operationValue) }),
+    ...(field(node, 'briefing') === undefined ? {} : { briefing: parseBriefing(field(node, 'briefing')) }),
+    ...(field(node, 'exposure') === undefined ? {} : { exposure: parseExposure(field(node, 'exposure')) }),
+    ...(field(node, 'scoring') === undefined ? {} : { scoring: parseScoring(field(node, 'scoring')) }),
+    ...(field(node, 'relocationChance') === undefined
+      ? {}
+      : { relocationChance: parseChance(field(node, 'relocationChance'), 'mission.relocationChance') }),
+    ...(field(node, 'paths') === undefined ? {} : { paths: parsePaths(field(node, 'paths'), emitterIds) }),
     budgetPoints: readInteger(node, 'budgetPoints', 1),
     maxTeams: readInteger(node, 'maxTeams', 1),
     missionLengthS: readPositive(node, 'missionLengthS'),
@@ -629,7 +639,7 @@ function parseScenario(value: unknown, threats: readonly ThreatType[]): Scenario
     return versionValue === undefined ? parsed : { version, ...parsed };
   }
   if (missionValue === undefined) failField(node, 'mission', 'is required from version 2 on');
-  return { version, mission: parseMission(missionValue), ...parsed };
+  return { version, mission: parseMission(missionValue, new Set(parsed.emitters.map((emitter) => emitter.id))), ...parsed };
 }
 
 function parseScenarioCore(value: unknown, threats: readonly ThreatType[]): Scenario {

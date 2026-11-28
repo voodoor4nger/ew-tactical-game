@@ -384,6 +384,93 @@ export interface ScenarioEmitter {
   readonly snap: EmitterSnapRule;
 }
 
+/** A point in world metres. */
+export interface MapPoint {
+  readonly xM: number;
+  readonly yM: number;
+}
+
+/** The forward line of own troops at one moment of the mission. */
+export interface FlotKeyframe {
+  /** Mission time (s). */
+  readonly timeS: number;
+  /** The line, vertex by vertex. Every keyframe has the same number of vertices. */
+  readonly line: readonly MapPoint[];
+}
+
+export interface PhaseLine {
+  readonly name: string;
+  readonly line: readonly MapPoint[];
+}
+
+/**
+ * The friendly manoeuvre the EW teams support (fictional, high level): a unit
+ * advancing along an axis to an objective, with the forward line of own troops
+ * (FLOT) moving between keyframes as the mission clock runs.
+ */
+export interface OperationSettings {
+  readonly name: string;
+  /** Fictional unit designation, e.g. "2nd Battalion". */
+  readonly unitName: string;
+  /** Echelon of the manoeuvre unit: battalion or brigade. */
+  readonly echelon: 'BN' | 'BDE';
+  /** One or two sentences for the brief. */
+  readonly summary: string;
+  /** Any point on the friendly side of the FLOT (tells the two sides apart). */
+  readonly friendlyReference: MapPoint;
+  /** At least one keyframe, in ascending time. */
+  readonly flot: readonly FlotKeyframe[];
+  /** Axis of advance from the line of departure to the objective (at least two points). */
+  readonly axis: readonly MapPoint[];
+  readonly objective: MapPoint & { readonly name: string };
+  readonly phaseLines: readonly PhaseLine[];
+  /**
+   * A fix on an emitter supports the manoeuvre when it is nominated before the FLOT
+   * comes within this distance of the emitter (m).
+   */
+  readonly supportDistanceM: number;
+}
+
+/** How fast a team's exposure meter rises and what crossing the threshold costs. */
+export interface ExposureSettings {
+  /** Rise per minute while a team is set up and receiving, with no line of sight to any enemy position. */
+  readonly baseRatePerMin: number;
+  /** Extra rate factor at full line of sight: rate = base * (1 + losFactor * share of enemy positions in sight). */
+  readonly losFactor: number;
+  /** Jump each time the team transmits (sends a cue or a report). */
+  readonly transmitJump: number;
+  /** Meter value at which the enemy reacts. */
+  readonly threshold: number;
+  /** What the reaction does to the team. */
+  readonly penalty: 'relocate' | 'lost';
+  /** Meter value after a forced relocation. */
+  readonly afterRelocation: number;
+}
+
+/** Scoring rules of a mission. */
+export interface ScoringSettings {
+  /** A 95 % ellipse up to this area scores the full accuracy factor (km^2). */
+  readonly tightEllipseKm2: number;
+  /** Lowest accuracy factor of a fix that contains the truth, however large its ellipse. */
+  readonly minAccuracyFactor: number;
+  /** Time factor of a fix nominated after its support deadline. */
+  readonly lateFactor: number;
+  /** Points lost per enemy track identified as friendly or neutral. */
+  readonly misidentificationPenalty: number;
+  /** Points lost per team lost to the enemy. */
+  readonly lostTeamPenalty: number;
+  /** Points lost per forced relocation. */
+  readonly forcedRelocationPenalty: number;
+}
+
+/** Scripted movement of a scenario emitter (a drone's loiter path). */
+export interface EmitterPathSettings {
+  readonly emitterId: string;
+  readonly speedMps: number;
+  readonly loop: boolean;
+  readonly waypoints: readonly MapPoint[];
+}
+
 /** Settings of the mission game (phase 2). */
 export interface MissionSettings {
   /** Points the player may spend on kit. */
@@ -398,6 +485,18 @@ export interface MissionSettings {
   readonly externalNoise: ExternalNoiseEnvironment;
   /** Seed of the mission's random behaviour; null derives it from the terrain seed. */
   readonly seed: number | null;
+  /** The supported manoeuvre. Absent: no FLOT, teams may go anywhere. */
+  readonly operation?: OperationSettings;
+  /** Mission text for the brief. */
+  readonly briefing?: string;
+  /** Exposure rules. Absent: built-in defaults. */
+  readonly exposure?: ExposureSettings;
+  /** Scoring rules. Absent: built-in defaults. */
+  readonly scoring?: ScoringSettings;
+  /** Chance (0..1) that an emitter relocates after a tight fix on it. Absent: 0.5. */
+  readonly relocationChance?: number;
+  /** Scripted emitter movement. */
+  readonly paths?: readonly EmitterPathSettings[];
 }
 
 export interface Scenario {

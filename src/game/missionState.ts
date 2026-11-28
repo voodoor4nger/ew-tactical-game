@@ -10,8 +10,8 @@ import type { Fix, FixSolution } from '../df/fix';
 import { trackFromTag } from '../spectrum/tracks';
 import type { SignalTrack, TagRequest, TrackIdentity } from '../spectrum/tracks';
 
-/** Where the player is in a mission. Brief and debrief join in a later milestone. */
-export type MissionPhase = 'plan' | 'execute';
+/** Where the player is in a mission. */
+export type MissionPhase = 'brief' | 'plan' | 'execute' | 'debrief';
 
 export interface MissionStateEvents {
   phaseChanged: MissionPhase;

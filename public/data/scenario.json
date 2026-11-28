@@ -6,7 +6,57 @@
     "missionLengthS": 1200,
     "setupTimeS": 180,
     "externalNoise": "rural",
-    "seed": null
+    "seed": null,
+    "briefing": "2nd Battalion attacks north across the river to seize OBJ FALCON on the far ridge. Your EW teams support the attack from the friendly side of the FLOT: find the enemy's command nets, datalinks and drone control link, fix them, and report each fix before the lead companies close on it. Stay hidden: every cue and report you transmit, and every minute on exposed high ground, helps the enemy find you.",
+    "relocationChance": 0.5,
+    "exposure": {
+      "baseRatePerMin": 0.02,
+      "losFactor": 3,
+      "transmitJump": 0.08,
+      "threshold": 1,
+      "penalty": "relocate",
+      "afterRelocation": 0.3
+    },
+    "scoring": {
+      "tightEllipseKm2": 1,
+      "minAccuracyFactor": 0.2,
+      "lateFactor": 0.4,
+      "misidentificationPenalty": 10,
+      "lostTeamPenalty": 20,
+      "forcedRelocationPenalty": 5
+    },
+    "paths": [
+      {
+        "emitterId": "E6",
+        "speedMps": 20,
+        "loop": true,
+        "waypoints": [
+          { "xM": 6500, "yM": 5200 },
+          { "xM": 9500, "yM": 4200 },
+          { "xM": 9000, "yM": 2800 },
+          { "xM": 6000, "yM": 3600 }
+        ]
+      }
+    ],
+    "operation": {
+      "name": "Operation RIDGELINE WATCH",
+      "unitName": "2nd Battalion",
+      "echelon": "BN",
+      "summary": "Battalion attack across the river: line of departure at H+5 min, cross PL AMBER (the river), then PL BLUE, and seize OBJ FALCON by H+20.",
+      "friendlyReference": { "xM": 14000, "yM": 14000 },
+      "supportDistanceM": 1500,
+      "flot": [
+        { "timeS": 0, "line": [ { "xM": 0, "yM": 11800 }, { "xM": 4000, "yM": 10600 }, { "xM": 8000, "yM": 8600 }, { "xM": 12000, "yM": 6600 }, { "xM": 15360, "yM": 5600 } ] },
+        { "timeS": 300, "line": [ { "xM": 0, "yM": 11800 }, { "xM": 4000, "yM": 10600 }, { "xM": 8000, "yM": 8600 }, { "xM": 12000, "yM": 6600 }, { "xM": 15360, "yM": 5600 } ] },
+        { "timeS": 1200, "line": [ { "xM": 0, "yM": 11000 }, { "xM": 4000, "yM": 8800 }, { "xM": 8000, "yM": 5200 }, { "xM": 12000, "yM": 5200 }, { "xM": 15360, "yM": 4800 } ] }
+      ],
+      "axis": [ { "xM": 9800, "yM": 11000 }, { "xM": 8600, "yM": 8900 }, { "xM": 8000, "yM": 6800 }, { "xM": 7600, "yM": 4600 } ],
+      "objective": { "name": "OBJ FALCON", "xM": 7600, "yM": 4400 },
+      "phaseLines": [
+        { "name": "PL AMBER", "line": [ { "xM": 0, "yM": 10400 }, { "xM": 4000, "yM": 9300 }, { "xM": 8000, "yM": 7600 }, { "xM": 12000, "yM": 5600 }, { "xM": 15360, "yM": 4500 } ] },
+        { "name": "PL BLUE", "line": [ { "xM": 0, "yM": 9500 }, { "xM": 4000, "yM": 8200 }, { "xM": 8000, "yM": 6200 }, { "xM": 12000, "yM": 4700 }, { "xM": 15360, "yM": 4000 } ] }
+      ]
+    }
   },
   "name": "Ridgeline Watch",
   "defaultSeed": 1337,
@@ -15,10 +65,10 @@
   "defaultThreatId": "MAGPIE-3",
   "emitters": [
     { "id": "E1", "threatId": "KESTREL-7", "label": "KESTREL-7 / E1", "xM": 12015, "yM": 2715, "snap": "denseForest" },
-    { "id": "E2", "threatId": "MAGPIE-3", "label": "MAGPIE-3 / E2", "xM": 13515, "yM": 8115, "snap": "masked" },
-    { "id": "E3", "threatId": "KESTREL-7", "label": "KESTREL-7 / E3", "xM": 12015, "yM": 12915, "snap": "land" },
+    { "id": "E2", "threatId": "MAGPIE-3", "label": "MAGPIE-3 / E2", "xM": 10815, "yM": 3315, "snap": "masked" },
+    { "id": "E3", "threatId": "KESTREL-7", "label": "KESTREL-7 / E3", "xM": 5595, "yM": 6795, "snap": "land" },
     { "id": "E4", "threatId": "MAGPIE-3", "label": "MAGPIE-3 / E4", "xM": 7395, "yM": 6195, "snap": "land" },
     { "id": "E5", "threatId": "MAGPIE-3", "label": "MAGPIE-3 / E5", "xM": 3315, "yM": 5715, "snap": "masked" },
-    { "id": "E6", "threatId": "HERON-12", "label": "HERON-12 / E6", "xM": 4515, "yM": 13515, "snap": "none" }
+    { "id": "E6", "threatId": "HERON-12", "label": "HERON-12 / E6", "xM": 6495, "yM": 5205, "snap": "none" }
   ]
 }

@@ -114,6 +114,11 @@ export interface GameStateOptions {
   readonly defaultThreatId?: string;
   /** Kit budget. Default: none (placement is limited by `maxSensors` only). */
   readonly budget?: SensorBudget;
+  /**
+   * Where a sensor may be placed or moved by hand (for example: only on the friendly
+   * side of the FLOT). Default: anywhere on the map.
+   */
+  readonly placementFilter?: (xM: number, yM: number) => boolean;
 }
 
 /** The point budget that limits what the player can field. */
@@ -168,6 +173,7 @@ export class GameState {
   private groundTruth = false;
   private selectedEmitterIdValue: string | null = null;
   private readonly budget: SensorBudget | null;
+  private readonly placementFilter: ((xM: number, yM: number) => boolean) | null;
   private locked = false;
   private autoDetect = true;
   private mapWidth: number;
@@ -196,6 +202,7 @@ export class GameState {
     for (const sensorType of options.sensorTypes) this.sensorTypesById.set(sensorType.id, sensorType);
     this.maxSensors = Math.max(0, Math.floor(options.maxSensors));
     this.budget = options.budget ?? null;
+    this.placementFilter = options.placementFilter ?? null;
     this.mapWidth = options.mapWidthM;
     this.mapHeight = options.mapHeightM;
     this.threatTypes = options.threatTypes ?? [];
@@ -268,6 +275,11 @@ export class GameState {
   /** True when one more sensor of the type fits the budget. */
   canAfford(typeId: string): boolean {
     return this.budget === null || this.budget.costOf(typeId) <= this.remainingPoints;
+  }
+
+  /** True when a sensor may be placed or moved by hand to (xM, yM) (see `placementFilter`). */
+  canPlaceAt(xM: number, yM: number): boolean {
+    return this.placementFilter === null || this.placementFilter(xM, yM);
   }
 
   hasMast(sensor: Readonly<PlacedSensor>): boolean {
@@ -433,6 +445,7 @@ export class GameState {
    */
   addSensor(typeId: string, xM: number, yM: number, azimuthDeg = 0): Readonly<PlacedSensor> | null {
     if (!this.canAddSensor || !this.sensorTypesById.has(typeId) || !this.canAfford(typeId)) return null;
+    if (!this.canPlaceAt(this.clampXM(xM), this.clampYM(yM))) return null;
     let number = 1;
     while (this.placed.some((sensor) => sensorNumber(sensor.id) === number)) number += 1;
     const sensor: PlacedSensor = {
@@ -465,7 +478,7 @@ export class GameState {
 
   /** Moves a sensor to (xM, yM), clamped to the map. Returns false for an unknown id. */
   moveSensor(id: string, xM: number, yM: number): boolean {
-    if (this.locked) return false;
+    if (this.locked || !this.canPlaceAt(this.clampXM(xM), this.clampYM(yM))) return false;
     return this.relocateSensor(id, xM, yM);
   }
 

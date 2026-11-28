@@ -10,7 +10,8 @@
  * Shadowing is off throughout.
  */
 import { describe, expect, it } from 'vitest';
-import scenarioJson from '../public/data/scenario.json';
+// The phase-1 sandbox puzzle, frozen: the live scenario has since been re-laid for the mission game.
+import scenarioJson from './fixtures/scenario-phase1.json';
 import sensorsJson from '../public/data/sensors.json';
 import threatsJson from '../public/data/threats.json';
 import vegetationJson from '../public/data/vegetation.json';

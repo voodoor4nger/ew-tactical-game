@@ -1368,3 +1368,36 @@ body {
 .event-log { font-family: var(--font-mono); font-size: 10px; color: var(--color-text-muted); }
 .event-forced-relocation, .event-team-lost { color: var(--color-danger); }
 .event-emitter-relocated { color: var(--color-warning); }
+
+/* --- Mission screens (brief, threat cards, debrief) ---------------------------- */
+.modal-overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(3, 5, 8, 0.72); }
+.modal-overlay[hidden] { display: none; }
+.modal-panel { display: flex; flex-direction: column; width: min(1080px, 94vw); max-height: 92vh; background: var(--color-panel); border: 1px solid var(--color-border-strong); box-shadow: 0 18px 60px rgba(0, 0, 0, 0.6); }
+.modal-header, .modal-footer { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--color-border); }
+.modal-footer { justify-content: flex-end; border-bottom: 0; border-top: 1px solid var(--color-border); }
+.modal-footer .btn { width: auto; padding: 4px 16px; }
+.modal-title { margin: 0; font-family: var(--font-mono); font-size: 14px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-accent); }
+.modal-close { margin-left: auto; width: auto; padding: 0 8px; }
+.modal-body { padding: var(--space-3); overflow-y: auto; }
+.modal-text { margin: 0 0 var(--space-2); line-height: 1.5; color: var(--color-text); font-size: 13px; }
+.modal-lead { font-size: 14px; }
+.modal-subtitle { margin: var(--space-3) 0 var(--space-1); font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-text-muted); }
+.modal-list { margin: 0 0 var(--space-2); padding-left: 18px; font-size: 13px; line-height: 1.5; }
+.threat-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--space-3); }
+.threat-card { border: 1px solid var(--color-border-strong); border-top: 3px solid var(--color-threat); background: var(--color-panel-raised); padding: var(--space-2) var(--space-3); }
+.threat-card-head { display: flex; align-items: baseline; justify-content: space-between; }
+.threat-card-name { margin: 0; font-family: var(--font-mono); font-size: 15px; color: var(--color-threat); }
+.threat-card-priority { font-family: var(--font-mono); font-size: 11px; color: var(--color-text-muted); }
+.threat-card-picture { display: flex; align-items: center; justify-content: center; height: 54px; margin: var(--space-2) 0; border: 1px dashed var(--color-border-strong); font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.2em; color: var(--color-text-faint); }
+.threat-card-facts { display: grid; grid-template-columns: 92px 1fr; gap: 3px var(--space-2); margin: 0; font-size: 12px; line-height: 1.4; }
+.threat-card-facts dt { color: var(--color-text-muted); }
+.threat-card-facts dd { margin: 0; }
+.debrief-total { font-family: var(--font-mono); font-size: 22px; color: var(--color-accent); }
+.debrief-line { margin: 2px 0 var(--space-3); font-size: 13px; color: var(--color-text-muted); }
+.debrief-table { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 11px; }
+.debrief-table th, .debrief-table td { padding: 4px 6px; border-bottom: 1px solid var(--color-border); text-align: left; }
+.debrief-table th { color: var(--color-text-muted); font-weight: 500; }
+.debrief-table tr.is-hit td:first-child { color: var(--color-ok); }
+.debrief-table tr.is-miss td:first-child { color: var(--color-danger); }
+.debrief-events { max-height: 140px; overflow-y: auto; font-family: var(--font-mono); font-size: 11px; }
+.top-bar-link { padding: 2px 10px; width: auto; }

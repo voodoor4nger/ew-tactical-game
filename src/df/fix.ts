@@ -238,10 +238,54 @@ export function lobsForFix(lobs: readonly Lob[], windowS: number = FIX_WINDOW_S)
   return lobs.filter((lob) => lob.timeS >= newestS - windowS);
 }
 
-/** Fix on a track from its stored bearings, or null when they do not give one. */
+/**
+ * Combines the bearings taken by one team from one place into a single bearing.
+ *
+ * Repeating a bearing from the same site averages out its random error, but not the
+ * site bias, which is the same every time. So the combined bearing is the weighted
+ * circular mean, and its variance is the variance of that mean PLUS the square of the
+ * bias allowance: however many bearings a site contributes, it never counts as
+ * better than the allowance. (Treating every repeat as independent would shrink the
+ * ellipse around a position that is still off by the bias.)
+ */
+export function combineBearingsBySite(lobs: readonly Lob[], biasAllowanceDeg: number = FIX_BIAS_ALLOWANCE_DEG): FixBearing[] {
+  const groups = new Map<string, Lob[]>();
+  for (const lob of lobs) {
+    const key = `${lob.teamId}@${Math.round(lob.originXM)},${Math.round(lob.originYM)}`;
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [lob]);
+    else group.push(lob);
+  }
+  const combined: FixBearing[] = [];
+  for (const group of groups.values()) {
+    let sumSin = 0;
+    let sumCos = 0;
+    let sumWeight = 0;
+    for (const lob of group) {
+      const weight = 1 / (lob.sigmaDeg * lob.sigmaDeg);
+      sumSin += weight * Math.sin(lob.bearingDeg * DEG_TO_RAD);
+      sumCos += weight * Math.cos(lob.bearingDeg * DEG_TO_RAD);
+      sumWeight += weight;
+    }
+    const meanDeg = ((Math.atan2(sumSin, sumCos) * RAD_TO_DEG) % 360 + 360) % 360;
+    combined.push({
+      originXM: group[0].originXM,
+      originYM: group[0].originYM,
+      bearingDeg: meanDeg,
+      sigmaDeg: Math.sqrt(1 / sumWeight + biasAllowanceDeg * biasAllowanceDeg),
+    });
+  }
+  return combined;
+}
+
+/**
+ * Fix on a track from its stored bearings, or null when they do not give one.
+ * Bearings from the same team and place are first combined (see
+ * `combineBearingsBySite`), so a fix needs bearings from at least two places.
+ */
 export function fixFromLobs(lobs: readonly Lob[], windowS: number = FIX_WINDOW_S): (FixSolution & { timeS: number; lobIds: string[] }) | null {
   const used = lobsForFix(lobs, windowS);
-  const solution = solveFix(used.map((lob) => fixBearingOf(lob)));
+  const solution = solveFix(combineBearingsBySite(used));
   if (solution === null) return null;
   let timeS = -Infinity;
   for (const lob of used) if (lob.timeS > timeS) timeS = lob.timeS;

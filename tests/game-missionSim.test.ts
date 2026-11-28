@@ -156,7 +156,7 @@ describe('MissionSim', () => {
     expect(lobs.length).toBeLessThanOrEqual(8);
     const fix = world.sim.mission.currentFixOf(trackId);
     expect(fix).not.toBeNull();
-    expect(fix!.bearingCount).toBe(lobs.length);
+    expect(fix!.bearingCount).toBe(2); // one combined bearing per site
 
     const exposureBefore = world.sim.team('S1').exposure;
     const nominated = world.sim.nominateFix(trackId, 'S1');

@@ -45,7 +45,14 @@ export interface PendingCue {
   readonly arrivesAtS: number;
 }
 
-export type MissionEventKind = 'cue-sent' | 'cue-arrived' | 'forced-relocation' | 'team-lost' | 'emitter-relocated' | 'report';
+export type MissionEventKind =
+  | 'cue-sent'
+  | 'cue-arrived'
+  | 'forced-relocation'
+  | 'team-lost'
+  | 'emitter-relocated'
+  | 'emitter-overrun'
+  | 'report';
 
 /** Something that happened during the mission, for the log and the debrief. */
 export interface MissionEvent {

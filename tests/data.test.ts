@@ -383,7 +383,8 @@ describe('catalogue files in public/data', () => {
       const xsM = scenario.emitters.map((emitter) => emitter.xM);
       const ysM = scenario.emitters.map((emitter) => emitter.yM);
       expect(Math.max(...xsM) - Math.min(...xsM)).toBeGreaterThanOrEqual(MAP_WIDTH_M / 2);
-      expect(Math.max(...ysM) - Math.min(...ysM)).toBeGreaterThanOrEqual(MAP_HEIGHT_M / 2);
+      // North to south they only span the enemy side of the forward line of own troops.
+      expect(Math.max(...ysM) - Math.min(...ysM)).toBeGreaterThanOrEqual(MAP_HEIGHT_M / 4);
       // No two emitters share a neighbourhood.
       const minSeparationM = 1000;
       scenario.emitters.forEach((a, indexA) => {

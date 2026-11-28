@@ -17,7 +17,7 @@ import type { Unsubscribe } from '../render/emitter';
 import { bearingDeg } from '../rf/antenna';
 import { computeLink } from '../rf/linkBudget';
 import type { ClutterDefinition } from '../sim/clutter';
-import { emitterPositionAt, relocateEmitter, transmissionEndAfterS } from '../sim/emitters';
+import { emitterPositionAt, relocateEmitter, silenceSchedule, transmissionEndAfterS } from '../sim/emitters';
 import type { MovementPath, SimEmitter } from '../sim/emitters';
 import { LinkCache, SimEngine } from '../sim/engine';
 import { buildMissionEmitters, defaultScenarioSeed } from '../sim/mission';
@@ -31,6 +31,11 @@ import { isInsideMap, mapHeightM, mapWidthM, sampleLandCover } from '../terrain/
 import { LandCover } from '../data/types';
 import type { GameState } from '../ui/gameState';
 import { DEFAULT_EXPOSURE_SETTINGS, exposureRatePerS } from './exposure';
+import { isFriendlySide, supportDeadlineS } from './operation';
+import { DEFAULT_SCORING_SETTINGS, scoreMission } from './scoring';
+import type { MissionScore } from './scoring';
+import { threatPriority } from './threatCards';
+import type { ThreatCard } from './threatCards';
 import type { ExposureSettings } from './exposure';
 import { kitReceiverSpec } from './kit';
 import type { KitCatalogue, KitReceiver } from './kit';
@@ -121,6 +126,9 @@ export class MissionSim {
   private eventLog: MissionEvent[] = [];
   private pendingRelocations: Array<{ emitterId: string; trackId: string; afterS: number; number: number }> = [];
   private relocationCount = 0;
+  private readonly overrun = new Set<string>();
+  /** Where each enemy emitter was at mission start (deadlines refer to this). */
+  private readonly startPositions = new Map<string, { xM: number; yM: number }>();
   private readonly teamsChanged = new EventEmitter<void>();
   private readonly eventsChanged = new EventEmitter<MissionEvent>();
   private readonly possibleChanged = new EventEmitter<void>();
@@ -131,9 +139,16 @@ export class MissionSim {
     this.clutter = options.clutter;
     this.settings = options.settings;
     this.state = options.state;
-    this.exposureSettings = options.exposure ?? DEFAULT_EXPOSURE_SETTINGS;
-    this.relocationChance = options.relocationChance ?? 0.5;
-    this.paths = options.paths ?? new Map();
+    this.exposureSettings = options.exposure ?? options.settings.exposure ?? DEFAULT_EXPOSURE_SETTINGS;
+    this.relocationChance = options.relocationChance ?? options.settings.relocationChance ?? 0.5;
+    this.paths =
+      options.paths ??
+      new Map(
+        (options.settings.paths ?? []).map((path) => [
+          path.emitterId,
+          { waypoints: path.waypoints, speedMps: path.speedMps, loop: path.loop, startS: 0 },
+        ]),
+      );
     this.terrain = terrain;
     this.engine = new SimEngine(this.settings.missionLengthS);
 
@@ -184,6 +199,11 @@ export class MissionSim {
     this.eventLog = [];
     this.pendingRelocations = [];
     this.relocationCount = 0;
+    this.overrun.clear();
+    this.startPositions.clear();
+    for (const emitter of this.emitterList) {
+      if (emitter.side === 'enemy') this.startPositions.set(emitter.id, emitterPositionAt(emitter, 0));
+    }
     this.engine.reset();
     this.mission.reset();
     this.mission.setPhase('plan');
@@ -326,14 +346,53 @@ export class MissionSim {
 
   // --- player actions -----------------------------------------------------------------
 
-  /** Leaves planning and starts the clock at 1x. False without teams or outside the plan phase. */
+  /** Leaves planning and starts the clock at 1x. False without teams or outside the brief and plan phases. */
   start(): boolean {
-    if (this.mission.phase !== 'plan' || this.state.sensorCount === 0) return false;
+    const phase = this.mission.phase;
+    if ((phase !== 'plan' && phase !== 'brief') || this.state.sensorCount === 0) return false;
     this.state.setOverlayMode('none');
     this.state.setPlacementLocked(true);
     this.mission.setPhase('execute');
     this.engine.speed = 1;
     return true;
+  }
+
+  /** Ends the mission: stops the clock and moves to the debrief. False outside the execute phase. */
+  end(): boolean {
+    if (this.mission.phase !== 'execute') return false;
+    this.engine.speed = 0;
+    this.mission.setPhase('debrief');
+    return true;
+  }
+
+  /** Scores the mission as it stands (see src/game/scoring.ts). Priorities come from the threat cards. */
+  score(cards: readonly ThreatCard[]): MissionScore {
+    const operation = this.settings.operation;
+    const firstBearingS = new Map<string, number>();
+    for (const lob of this.mission.lobs) {
+      const known = firstBearingS.get(lob.truthEmitterId);
+      if (known === undefined || lob.timeS < known) firstBearingS.set(lob.truthEmitterId, lob.timeS);
+    }
+    return scoreMission({
+      targets: this.emitterList
+        .filter((emitter) => emitter.side === 'enemy')
+        .map((emitter) => {
+          const start = this.startPositions.get(emitter.id) ?? { xM: emitter.xM, yM: emitter.yM };
+          return {
+            emitterId: emitter.id,
+            label: emitter.label,
+            threatId: emitter.threatId,
+            priority: threatPriority(cards, emitter.threatId),
+            deadlineS: operation === undefined ? null : supportDeadlineS(operation, start.xM, start.yM),
+            positionAt: (timeS: number) => emitterPositionAt(emitter, timeS),
+          };
+        }),
+      tracks: this.mission.tracks,
+      nominatedFixes: this.mission.nominatedFixes,
+      firstBearingS,
+      events: this.eventLog,
+      settings: this.settings.scoring ?? DEFAULT_SCORING_SETTINGS,
+    });
   }
 
   /** Gives a team a task. A watch task needs DF kit and an existing track. Returns false when refused. */
@@ -363,6 +422,9 @@ export class MissionSim {
       }));
     } else if (task.kind === 'move') {
       if (!isInsideMap(this.terrain, task.toXM, task.toYM)) return false;
+      // Teams stay on the friendly side of the forward line of own troops.
+      const operation = this.settings.operation;
+      if (operation !== undefined && !isFriendlySide(operation, this.engine.timeS, task.toXM, task.toYM)) return false;
       this.teamPositions.set(teamId, { xM: sensor.xM, yM: sensor.yM });
       this.teamStatus.set(teamId, { ...status, task, moving: true });
       this.teamsChanged.emit();
@@ -567,6 +629,8 @@ export class MissionSim {
     }
 
     this.processRelocations(timeS);
+    if (tickIndex % 20 === 0) this.processOverrun(timeS);
+    if (this.engine.finished) this.end();
     // The panel shows meters and countdowns: refresh it once a second.
     if (teamsDirty || tickIndex % 20 === 0) this.teamsChanged.emit();
   }
@@ -640,6 +704,30 @@ export class MissionSim {
       this.log('emitter-relocated', null, `An emitter went silent and moved; fixes on ${staleTracks.join(', ')} are aged`);
     }
     this.pendingRelocations = remaining;
+  }
+
+  /** Static enemy emitters the advance has passed are overrun: they go off the air for good. */
+  private processOverrun(timeS: number): void {
+    const operation = this.settings.operation;
+    if (operation === undefined) return;
+    for (let index = 0; index < this.emitterList.length; index += 1) {
+      const emitter = this.emitterList[index];
+      if (emitter.side !== 'enemy' || emitter.path !== null || this.overrun.has(emitter.id)) continue;
+      if (!isFriendlySide(operation, timeS, emitter.xM, emitter.yM)) continue;
+      this.overrun.add(emitter.id);
+      this.emitterList = [
+        ...this.emitterList.slice(0, index),
+        { ...emitter, schedule: silenceSchedule(emitter.schedule, timeS, Infinity) },
+        ...this.emitterList.slice(index + 1),
+      ];
+      this.emitterVersions.set(emitter.id, (this.emitterVersions.get(emitter.id) ?? 0) + 1);
+      this.log('emitter-overrun', null, `${operation.unitName} overran an enemy position; its emitter is off the air`);
+    }
+  }
+
+  /** Ids of the enemy emitters the advance has overrun. */
+  get overrunEmitterIds(): ReadonlySet<string> {
+    return this.overrun;
   }
 
   private bumpSensor(sensorId: string): void {

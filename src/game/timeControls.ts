@@ -16,6 +16,7 @@ export function addTimeControls(
   runtime: MissionRuntime,
   canStart: () => boolean,
   onPlanChanged: (listener: () => void) => void,
+  screens: { showBrief(): void; showThreatCards(): void; showDebrief(): void },
 ): HTMLElement {
   const bar = document.createElement('header');
   bar.id = 'top-bar';
@@ -40,10 +41,13 @@ export function addTimeControls(
       button.classList.toggle('is-active', executing && runtime.engine.speed === speed);
       button.disabled = !executing;
     }
-    phase.textContent = executing ? (runtime.engine.finished ? 'Mission over' : 'Execute') : 'Plan';
+    const current = runtime.state.phase;
+    phase.textContent = current === 'brief' ? 'Brief' : current === 'plan' ? 'Plan' : current === 'execute' ? 'Execute' : 'Debrief';
     phase.classList.toggle('is-execute', executing);
-    action.textContent = executing ? 'Back to planning' : 'Start mission';
-    action.disabled = !executing && !canStart();
+    action.textContent =
+      current === 'brief' ? 'Read the brief' : current === 'plan' ? 'Start mission' : current === 'execute' ? 'End mission' : 'Show debrief';
+    action.disabled = current === 'plan' && !canStart();
+    replan.hidden = current !== 'execute' && current !== 'debrief';
   };
   for (const speed of SIM_SPEEDS) {
     const button = document.createElement('button');
@@ -67,11 +71,32 @@ export function addTimeControls(
   action.id = 'mission-action';
   action.className = 'btn btn-primary top-bar-action';
   action.addEventListener('click', () => {
-    if (runtime.state.phase === 'plan') runtime.startMission();
-    else runtime.backToPlan();
+    const current = runtime.state.phase;
+    if (current === 'brief') screens.showBrief();
+    else if (current === 'plan') runtime.startMission();
+    else if (current === 'execute') runtime.sim.end();
+    else screens.showDebrief();
     refresh();
   });
-  bar.append(phase, title, clock, length, action, buttons);
+  const briefButton = document.createElement('button');
+  briefButton.type = 'button';
+  briefButton.id = 'brief-button';
+  briefButton.className = 'btn top-bar-link';
+  briefButton.textContent = 'Brief';
+  briefButton.addEventListener('click', () => screens.showBrief());
+  const cardsButton = document.createElement('button');
+  cardsButton.type = 'button';
+  cardsButton.id = 'threat-cards-button';
+  cardsButton.className = 'btn top-bar-link';
+  cardsButton.textContent = 'Threat cards';
+  cardsButton.addEventListener('click', () => screens.showThreatCards());
+  const replan = document.createElement('button');
+  replan.type = 'button';
+  replan.id = 'replan-button';
+  replan.className = 'btn top-bar-link';
+  replan.textContent = 'Back to planning';
+  replan.addEventListener('click', () => runtime.backToPlan());
+  bar.append(phase, title, clock, length, action, replan, briefButton, cardsButton, buttons);
   mainElement.prepend(bar);
   runtime.engine.onTick(refresh);
   runtime.onRebuilt(refresh);

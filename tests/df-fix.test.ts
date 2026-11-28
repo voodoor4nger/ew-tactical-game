@@ -193,3 +193,40 @@ describe('fixes in the mission state', () => {
     expect(trackFixText(3, first, first)).not.toContain('WARNING');
   });
 });
+
+describe('repeated bearings from one site', () => {
+  const lobAt = (id: string, site: number, errorDeg: number, timeS: number): Lob => ({
+    id, teamId: `S${site + 1}`, trackId: 'T1', timeS, originXM: SITES[site][0], originYM: SITES[site][1],
+    bearingDeg: trueBearingDeg(SITES[site][0], SITES[site][1]) + errorDeg, sigmaDeg: 2, snrDb: 30, manual: false, truthEmitterId: 'E1',
+  });
+
+  it('are combined into one bearing whose sigma never drops below the bias allowance', async () => {
+    const { combineBearingsBySite } = await import('../src/df/fix');
+    const many = Array.from({ length: 10 }, (_, i) => lobAt(`L${i}`, 0, i % 2 === 0 ? 1 : -1, 100 + i));
+    const [combined] = combineBearingsBySite(many);
+    expect(combineBearingsBySite(many).length).toBe(1);
+    expect(combined.bearingDeg).toBeCloseTo(trueBearingDeg(SITES[0][0], SITES[0][1]), 6);
+    expect(combined.sigmaDeg).toBeCloseTo(Math.sqrt(4 / 10 + 9), 9);
+    expect(combineBearingsBySite([many[0]])[0].sigmaDeg).toBeCloseTo(Math.hypot(2, 3), 9);
+    // wraps correctly around north
+    const north = [{ ...many[0], bearingDeg: 359 }, { ...many[1], bearingDeg: 1 }];
+    const mean = combineBearingsBySite(north)[0].bearingDeg;
+    expect(Math.min(mean, 360 - mean)).toBeLessThan(1e-6);
+  });
+
+  it('do not shrink the ellipse around a biased position: ten bearings per site are barely better than one', () => {
+    const one = fixFromLobs([lobAt('A', 0, 0, 100), lobAt('B', 1, 0, 100)])!;
+    const ten = fixFromLobs([
+      ...Array.from({ length: 10 }, (_, i) => lobAt(`A${i}`, 0, 0, 100 + i)),
+      ...Array.from({ length: 10 }, (_, i) => lobAt(`B${i}`, 1, 0, 100 + i)),
+    ])!;
+    expect(ten.bearingCount).toBe(2);
+    expect(ten.areaKm2).toBeLessThan(one.areaKm2);
+    expect(ten.areaKm2).toBeGreaterThan(0.6 * one.areaKm2);
+    // a third site is what really helps
+    const three = fixFromLobs([lobAt('A', 0, 0, 100), lobAt('B', 1, 0, 100), lobAt('C', 2, 0, 100)])!;
+    expect(three.areaKm2).toBeLessThan(ten.areaKm2);
+    // one site alone gives no fix, however many bearings
+    expect(fixFromLobs(Array.from({ length: 5 }, (_, i) => lobAt(`A${i}`, 0, 0, 100 + i)))).toBeNull();
+  });
+});

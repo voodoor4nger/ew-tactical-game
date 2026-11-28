@@ -3,7 +3,7 @@
  * synthetic terrains and on generated terrain for several seeds.
  */
 import { describe, expect, it } from 'vitest';
-import scenarioJson from '../public/data/scenario.json';
+import scenarioJson from './fixtures/scenario-phase1.json';
 import sensorsJson from '../public/data/sensors.json';
 import threatsJson from '../public/data/threats.json';
 import vegetationJson from '../public/data/vegetation.json';

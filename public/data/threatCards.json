@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "note": "Fictional enemy systems for the mission brief. Cards describe each system in general terms: never an exact frequency or a location.",
+  "cards": [
+    {
+      "threatId": "KESTREL-7",
+      "name": "KESTREL-7",
+      "role": "Company and platoon command net (manpack radio)",
+      "band": "VHF low band, 30 to 88 MHz",
+      "signalType": "Frequency-hopping voice",
+      "bandwidth": "25 kHz per channel",
+      "hopping": true,
+      "behavior": "Bursty push-to-talk: transmissions of a few seconds with silences of up to two minutes. Hops across a fixed set of channels spread over the whole band.",
+      "equipment": "Man-portable set, about 5 W, whip antenna at head height. Carried with dismounted infantry, so expect it in woods and behind crests.",
+      "howToFind": "Look for scattered short dots across the VHF waterfall while a burst lasts. Tag it as a hopper over the band. A bearing needs a DF set tuned so that part of the hop set falls inside its bandwidth.",
+      "priority": 20
+    },
+    {
+      "threatId": "MAGPIE-3",
+      "name": "MAGPIE-3",
+      "role": "Tactical datalink between command posts",
+      "band": "UHF, 300 to 400 MHz",
+      "signalType": "Fixed-frequency data",
+      "bandwidth": "200 kHz",
+      "hopping": false,
+      "behavior": "On the air almost continuously, with a gap of a second or two every one to three minutes.",
+      "equipment": "Vehicle-mounted terminal, about 20 W, on an 8 m mast. Marks a command post: the highest-value target for the attack.",
+      "howToFind": "A steady 200 kHz wide block in the UHF band. Easy to hold once found; terrain masking is what hides it, so try more than one site.",
+      "priority": 40
+    },
+    {
+      "threatId": "HERON-12",
+      "name": "HERON-12",
+      "role": "Control link of a reconnaissance drone",
+      "band": "L band, 1.2 to 1.4 GHz",
+      "signalType": "Wideband control and video link",
+      "bandwidth": "2 MHz",
+      "hopping": false,
+      "behavior": "Continuous while the drone is airborne. The emitter is the drone itself, loitering at about 120 m above ground, so it moves.",
+      "equipment": "Small fixed-wing drone, about 1 W. Low power and high frequency: it needs line of sight, but from the air it often has it.",
+      "howToFind": "A 2 MHz wide block in L band. Bearings go stale quickly because it moves: take them close together in time and use a short fix.",
+      "priority": 30
+    }
+  ]
+}

@@ -6,8 +6,11 @@
 import { Application } from 'pixi.js';
 import { loadGameData } from './data/loaders';
 import { addLobFeature } from './df/lobView';
-import type { GameData } from './data/types';
-import { loadClutter, loadKit } from './data/missionData';
+import type { GameData, MissionSettings } from './data/types';
+import { loadClutter, loadKit, loadThreatCards } from './data/missionData';
+import { addMissionScreens } from './game/missionScreens';
+import { isFriendlySide } from './game/operation';
+import { OperationLayer } from './render/operationLayer';
 import { kitSensorType } from './game/kit';
 import { DEFAULT_MISSION_SETTINGS } from './game/missionRuntime';
 import { addPlanPanel } from './game/planPanel';
@@ -35,6 +38,10 @@ import { Sidebar } from './ui/sidebar';
 import { StatusBar, connectStatusBar } from './ui/statusBar';
 import { addThreatFeature } from './ui/threatPanel';
 
+function missionSettingsOf(data: GameData): MissionSettings {
+  return data.scenario.mission ?? DEFAULT_MISSION_SETTINGS;
+}
+
 function requireElement(id: string): HTMLElement {
   const found = document.getElementById(id);
   if (!found) throw new Error(`index.html is missing the #${id} element`);
@@ -50,7 +57,11 @@ async function start(): Promise<void> {
   const [catalogue, clutter, kit] = await Promise.all([loadGameData(), loadClutter(), loadKit()]);
   // The player's receivers come from the kit catalogue (kit.json takes over the role of sensors.json).
   const data: GameData = { ...catalogue, sensors: kit.receivers.map(kitSensorType) };
-  const missionSettings = data.scenario.mission ?? DEFAULT_MISSION_SETTINGS;
+  const threatCards = await loadThreatCards(data.threats.map((threat) => threat.id));
+  const operation = missionSettingsOf(catalogue).operation;
+  // Late-bound: the mission clock exists only once the mission runtime does.
+  let missionTimeS = (): number => 0;
+  const missionSettings = missionSettingsOf(catalogue);
   const terrain = generateTerrain(data.scenario.defaultSeed);
 
   const pixi = new Application();
@@ -86,6 +97,8 @@ async function start(): Promise<void> {
       mastCostPoints: kit.mast.costPoints,
       mastExtensionM: kit.mast.extensionM,
     },
+    // Teams stay on the friendly side of the forward line of own troops.
+    placementFilter: (xM, yM) => operation === undefined || isFriendlySide(operation, missionTimeS(), xM, yM),
     mapWidthM: mapWidthM(terrain),
     mapHeightM: mapHeightM(terrain),
     threatTypes: data.threats,
@@ -117,6 +130,8 @@ async function start(): Promise<void> {
   // In the mission game signals are found on the spectrum display, not revealed automatically.
   state.setAutoDetectEnabled(false);
   const mission = addMissionRuntime(context, clutter, kit);
+  missionTimeS = () => mission.engine.timeS;
+  const screens = addMissionScreens(context, mission, threatCards);
   addTimeControls(
     mainElement,
     mission,
@@ -125,7 +140,28 @@ async function start(): Promise<void> {
       state.on('sensorAdded', listener);
       state.on('sensorRemoved', listener);
     },
+    screens,
   );
+  if (operation !== undefined) {
+    const operationLayer = new OperationLayer(scene.overlays, camera, operation);
+    mission.engine.onTick((tickIndex, timeS) => {
+      if (tickIndex % 20 === 0) operationLayer.setTime(timeS);
+    });
+    mission.onRebuilt(() => operationLayer.setTime(0));
+    // A click on the enemy side while placing a team: say why nothing happened.
+    camera.onClick((event) => {
+      if (state.armedTypeId !== null && event.insideMap && !state.canPlaceAt(event.xM, event.yM)) {
+        statusBar.setMessage('Teams must stay on the friendly side of the FLOT (the blue line).');
+      }
+    });
+  }
+  // The debrief opens when the mission ends, with the ground truth on the map; a new plan hides it again.
+  mission.state.on('phaseChanged', (phase) => {
+    state.setGroundTruthEnabled(phase === 'debrief');
+    if (phase === 'debrief') screens.showDebrief();
+  });
+  context.addDebugProbe('score', () => mission.sim.score(threatCards));
+  context.addDebugProbe('screens', () => screens);
   addSpectrumFeature(context, mission, mainElement);
 
   sidebar.setTitle('EW Tactical', data.scenario.name);
@@ -141,7 +177,7 @@ async function start(): Promise<void> {
   addMapSection(context);
   // Planning aids (viewshed, coverage) are for the plan phase only.
   mission.state.on('phaseChanged', (phase) => {
-    sidebar.getSection('overlay')?.setVisible(phase === 'plan');
+    sidebar.getSection('overlay')?.setVisible(phase === 'plan' || phase === 'brief');
   });
   addTerrainSection(context);
   connectStatusBar(context);
@@ -149,6 +185,9 @@ async function start(): Promise<void> {
   // Announce the initial terrain through the same path a regeneration takes.
   context.setTerrain(terrain);
   installDebugHandle(context);
+  // A new session starts with the brief.
+  mission.state.setPhase('brief');
+  screens.showBrief();
 }
 
 start().catch(showFatalError);

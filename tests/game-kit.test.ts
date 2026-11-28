@@ -117,7 +117,7 @@ describe('scenario mission settings', () => {
   it('the shipped scenario is version 2 with a mission block', () => {
     const data = validateGameData(raw);
     expect(data.scenario.version).toBe(2);
-    expect(data.scenario.mission).toEqual({
+    expect(data.scenario.mission).toMatchObject({
       budgetPoints: 100,
       maxTeams: 4,
       missionLengthS: 1200,

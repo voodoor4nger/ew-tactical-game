@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "mission": {
+    "budgetPoints": 100,
+    "maxTeams": 4,
+    "missionLengthS": 1200,
+    "setupTimeS": 180,
+    "externalNoise": "rural",
+    "seed": null
+  },
+  "name": "Ridgeline Watch",
+  "defaultSeed": 1337,
+  "maxSensors": 4,
+  "miscLossDb": 0,
+  "defaultThreatId": "MAGPIE-3",
+  "emitters": [
+    { "id": "E1", "threatId": "KESTREL-7", "label": "KESTREL-7 / E1", "xM": 12015, "yM": 2715, "snap": "denseForest" },
+    { "id": "E2", "threatId": "MAGPIE-3", "label": "MAGPIE-3 / E2", "xM": 13515, "yM": 8115, "snap": "masked" },
+    { "id": "E3", "threatId": "KESTREL-7", "label": "KESTREL-7 / E3", "xM": 12015, "yM": 12915, "snap": "land" },
+    { "id": "E4", "threatId": "MAGPIE-3", "label": "MAGPIE-3 / E4", "xM": 7395, "yM": 6195, "snap": "land" },
+    { "id": "E5", "threatId": "MAGPIE-3", "label": "MAGPIE-3 / E5", "xM": 3315, "yM": 5715, "snap": "masked" },
+    { "id": "E6", "threatId": "HERON-12", "label": "HERON-12 / E6", "xM": 4515, "yM": 13515, "snap": "none" }
+  ]
+}

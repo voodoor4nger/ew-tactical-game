@@ -2,22 +2,10 @@
  * Team exposure: how fast a team's meter rises and what crossing the threshold
  * costs. Pure.
  */
-export type ExposurePenalty = 'relocate' | 'lost';
+import type { ExposureSettings } from '../data/types';
 
-export interface ExposureSettings {
-  /** Rise per minute while a team is set up and receiving, with no line of sight to any enemy position. */
-  readonly baseRatePerMin: number;
-  /** Extra rate factor at full line of sight: rate = base * (1 + losFactor * share of enemy positions in sight). */
-  readonly losFactor: number;
-  /** Jump each time the team transmits (sends a cue or a report). */
-  readonly transmitJump: number;
-  /** Meter value at which the enemy reacts. */
-  readonly threshold: number;
-  /** What the reaction does to the team. */
-  readonly penalty: ExposurePenalty;
-  /** Meter value after a forced relocation. */
-  readonly afterRelocation: number;
-}
+export type { ExposureSettings } from '../data/types';
+export type ExposurePenalty = ExposureSettings['penalty'];
 
 export const DEFAULT_EXPOSURE_SETTINGS: ExposureSettings = {
   baseRatePerMin: 0.02,

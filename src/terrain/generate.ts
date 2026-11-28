@@ -25,6 +25,8 @@
 import type { Terrain } from '../data/types';
 import { CELL_SIZE_M, LandCover, MAP_HEIGHT_CELLS, MAP_WIDTH_CELLS } from '../data/types';
 import { classifyLandCover, minPatchCellCount, selectKthSmallest, sievePatches } from './landcover';
+import { BIOME_MIX, archetypeOfSeed, biomeOfSeed, buildLandform } from './landforms';
+import type { LandCoverMix, TerrainArchetype, TerrainBiome } from './landforms';
 import { createSimplex2D } from './noise';
 import { hashUint32, mulberry32 } from './rng';
 
@@ -35,6 +37,10 @@ export interface TerrainOptions {
   heightCells?: number;
   /** Cell size in metres. Default CELL_SIZE_M (30). */
   cellSizeM?: number;
+  /** Landform to build. Default: chosen by the seed (`archetypeOfSeed`). */
+  archetype?: TerrainArchetype;
+  /** Land-cover character. Default: chosen by the seed (`biomeOfSeed`). */
+  biome?: TerrainBiome;
 }
 
 /** Elevation of the water surface, which is the lowest ground of every generated map (m). */
@@ -575,6 +581,11 @@ export function generateTerrain(seed: number, options: TerrainOptions = {}): Ter
 
   const seedUint32 = seed >>> 0;
   const cellCount = widthCells * heightCells;
+  const archetype = options.archetype ?? archetypeOfSeed(seedUint32);
+  const biome = options.biome ?? biomeOfSeed(seedUint32);
+  if (archetype !== 'riverValley') {
+    return generateLandformTerrain(seedUint32, archetype, biome, widthCells, heightCells, cellSizeM);
+  }
 
   // Maps smaller than the reference extent are scale models. The landscape is built in
   // "design" metres, in which the shorter map side is at least the reference extent; the
@@ -793,7 +804,7 @@ export function generateTerrain(seed: number, options: TerrainOptions = {}): Ter
     if (storedM > maxElevationM) maxElevationM = storedM;
   }
 
-  const landCover = classifyLandCover(elevationM, widthCells, heightCells, cellSizeM, seedUint32);
+  const landCover = classifyLandCover(elevationM, widthCells, heightCells, cellSizeM, seedUint32, BIOME_MIX[biome]);
   return {
     seed: seedUint32,
     widthCells,
@@ -803,5 +814,119 @@ export function generateTerrain(seed: number, options: TerrainOptions = {}): Ter
     landCover,
     minElevationM,
     maxElevationM,
+    archetype,
+    biome,
   };
 }
+
+/** Height of the lowest dry ground above the water surface, before the vertical rescale (design m). */
+const SHORE_STEP_M = 0.5;
+/** Least share of the map that must be water for the land-cover water rule to pick exactly the flooded cells. */
+const FLOOD_MIN_WATER_FRACTION = 0.017;
+/** Most water a flooded landform may have: safely under the land-cover limit. */
+const FLOOD_MAX_WATER_FRACTION = 0.22;
+
+/**
+ * A map of any landform other than the river valley: the landform's design surface is
+ * flooded up to an elevation quantile (sea, lake or tarns), the shoreline is tidied like
+ * the river's, and the heights are rescaled to the same range. The guarantees listed at
+ * `generateTerrain` hold for these maps too.
+ */
+function generateLandformTerrain(
+  seedUint32: number,
+  archetype: Exclude<TerrainArchetype, 'riverValley'>,
+  biome: TerrainBiome,
+  widthCells: number,
+  heightCells: number,
+  cellSizeM: number,
+): Terrain {
+  const cellCount = widthCells * heightCells;
+  const landscapeScale = Math.min(1, (Math.min(widthCells, heightCells) * cellSizeM) / TERRAIN_REFERENCE_EXTENT_M);
+  const designCellSizeM = cellSizeM / landscapeScale;
+  const field = buildLandform(archetype, seedUint32, widthCells, heightCells, designCellSizeM);
+  const designM = field.elevationM;
+  const minPatchCells = minPatchCellCount(designCellSizeM);
+
+  // Flood the lowest ground. Small ponds do not survive the tidy-up, so the level is raised
+  // until enough water remains for the land-cover rule to agree with the flooded set.
+  let waterFraction = Math.min(FLOOD_MAX_WATER_FRACTION, Math.max(FLOOD_MIN_WATER_FRACTION, field.waterFraction));
+  let waterLevelM = 0;
+  let outline = new Uint8Array(cellCount);
+  let tidied = outline;
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const rank = Math.min(cellCount - 1, Math.max(0, Math.round(waterFraction * cellCount) - 1));
+    waterLevelM = selectKthSmallest(designM, rank);
+    outline = new Uint8Array(cellCount);
+    for (let i = 0; i < cellCount; i += 1) {
+      outline[i] = designM[i] <= waterLevelM ? LandCover.Water : LandCover.Open;
+    }
+    tidied = outline.slice();
+    sievePatches(tidied, widthCells, minPatchCells);
+    let waterCells = 0;
+    for (let i = 0; i < cellCount; i += 1) {
+      if (tidied[i] === LandCover.Water) waterCells += 1;
+    }
+    if (waterCells >= FLOOD_MIN_WATER_FRACTION * cellCount || waterFraction >= FLOOD_MAX_WATER_FRACTION) break;
+    waterFraction = Math.min(FLOOD_MAX_WATER_FRACTION, waterFraction * 1.4);
+  }
+
+  // Heights above the water surface, in design metres: water is 0, the lowest shore one step up.
+  const elevationM = new Float32Array(cellCount);
+  let highestM = 0;
+  let lowestM = Infinity;
+  for (let i = 0; i < cellCount; i += 1) {
+    let aboveWaterM = 0;
+    if (tidied[i] !== LandCover.Water) {
+      aboveWaterM =
+        outline[i] === LandCover.Water ? POND_FILL_HEIGHT_M : SHORE_STEP_M + (designM[i] - waterLevelM);
+    }
+    elevationM[i] = aboveWaterM;
+    if (elevationM[i] > highestM) highestM = elevationM[i];
+    if (elevationM[i] < lowestM) lowestM = elevationM[i];
+  }
+  // A raster of a few cells can lose all its water in the tidy-up: its lowest ground then
+  // takes the place of the water surface, so the minimum elevation is the same on every map.
+  if (lowestM > 0) {
+    for (let i = 0; i < cellCount; i += 1) elevationM[i] -= lowestM;
+    highestM -= lowestM;
+  }
+
+  const verticalScale =
+    highestM > 0 ? (landscapeScale * (TERRAIN_MAX_ELEVATION_M - TERRAIN_MIN_ELEVATION_M)) / highestM : landscapeScale;
+  let minElevationM = Infinity;
+  let maxElevationM = -Infinity;
+  for (let i = 0; i < cellCount; i += 1) {
+    elevationM[i] = TERRAIN_MIN_ELEVATION_M + elevationM[i] * verticalScale;
+    const storedM = elevationM[i];
+    if (storedM < minElevationM) minElevationM = storedM;
+    if (storedM > maxElevationM) maxElevationM = storedM;
+  }
+
+  const mix: LandCoverMix = BIOME_MIX[biome];
+  const landCover = classifyLandCover(elevationM, widthCells, heightCells, cellSizeM, seedUint32, mix);
+
+  // The land-cover sieve works on all classes at once and can still move the shoreline by a
+  // cell here and there (an islet split between two vegetation classes, say). The ground
+  // follows the final water mask, so "water" and "at the minimum elevation" stay the same set.
+  const dryShoreM = TERRAIN_MIN_ELEVATION_M + Math.min(POND_FILL_HEIGHT_M * verticalScale, maxElevationM - TERRAIN_MIN_ELEVATION_M);
+  for (let i = 0; i < cellCount; i += 1) {
+    if (landCover[i] === LandCover.Water) {
+      elevationM[i] = TERRAIN_MIN_ELEVATION_M;
+    } else if (elevationM[i] <= TERRAIN_MIN_ELEVATION_M && minElevationM < maxElevationM) {
+      elevationM[i] = dryShoreM;
+    }
+  }
+  return {
+    seed: seedUint32,
+    widthCells,
+    heightCells,
+    cellSizeM,
+    elevationM,
+    landCover,
+    minElevationM,
+    maxElevationM,
+    archetype,
+    biome,
+  };
+}
+

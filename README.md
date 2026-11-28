@@ -213,7 +213,9 @@ the same mission.
   refines.
 - **The scenario is tuned for seed 1337.** On other seeds the emitters are placed
   by the same rules (on land, inside dense forest, in a terrain-masked hollow) but
-  the puzzle is not balanced.
+  the puzzle is not balanced, and the operation overlay (FLOT, axis of advance,
+  phase lines, objective) keeps its scenario coordinates, so on a coast or lake map
+  it can run across water.
 
 ## Scenario
 
@@ -227,12 +229,31 @@ is drawn from the scenario seed inside its type's band. `clutter.json` adds
 broadcast carriers, three friendly voice nets, UHF carriers and a cellular block.
 `kit.json` and `threatCards.json` hold the kit and the cards.
 
-Terrain is generated at start-up from the seed: fractal simplex noise for the
-hills, two ridgelines, and a river valley with lakes, scaled to 50 .. 600 m. Land
-cover (open, light woodland, dense forest, water, built-up) is derived from
-elevation, slope and noise. Enemy emitters are placed by rules (on land, inside
-dense forest, in a terrain-masked hollow), so the scenario adapts to another seed,
-but it is balanced for the default one.
+Terrain is generated at start-up from the seed and scaled to 50 .. 600 m. The seed
+also picks one of six landforms and, independently, one of four biomes:
+
+| Landform | What it is |
+|---|---|
+| River valley | Hills, two ridgelines, a meandering river with lakes (the default seed 1337) |
+| Highlands | Rugged ridges and glens, small lakes in the hollows |
+| Coast | Open sea along one side, bays and headlands, ranges rising inland |
+| Lake basin | One large lake with an irregular shore, ringed by hills |
+| Plains and isolated hills | Gently rolling ground, ponds, a few hills and mesas that command long views |
+| Escarpment | A plateau and a lowland divided by a winding scarp with ravines |
+
+| Biome | Land cover |
+|---|---|
+| Temperate mixed | The reference mix: about a fifth forest, a fifth woodland |
+| Boreal forest | Far more dense forest, few settlements |
+| Open steppe | Very little forest, long open sight lines |
+| Settled farmland | Less forest, about twice the built-up area |
+
+The **Terrain** section of the sidebar has the seed box plus *Landform* and *Biome*
+selectors ("From seed" by default) to force either; the status bar shows what the
+current map is. Land cover (open, light woodland, dense forest, water, built-up) is
+derived from elevation, slope and noise. Enemy emitters are placed by rules (on
+land, inside dense forest, in a terrain-masked hollow), so the scenario adapts to
+another map, but it is balanced for the default one.
 
 ## Architecture
 
@@ -240,7 +261,8 @@ but it is balanced for the default one.
 src/
   rf/        pure physics: fspl, profile, fresnel, diffraction, vegetation,
              shadowing, antenna, noise (P.372), linkBudget (computeLink)
-  terrain/   generate, landcover, sample (bilinear), hillshade, noise, rng
+  terrain/   generate, landforms (landform and biome of a seed), landcover,
+             sample (bilinear), hillshade, noise, rng
   sim/       engine (clock, link cache), emitters (schedules, hopping, movement),
              clutter, mission, random (seeded hashes); worker, messages, handler,
              progressive, coverage, viewshed, client; detection, scenario

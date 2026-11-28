@@ -5,6 +5,8 @@
 import { LAND_COVER_NAMES } from '../data/types';
 import { LAND_COVER_BASE_RGB } from '../render/mapImage';
 import { generateTerrain } from '../terrain/generate';
+import { ARCHETYPE_NAMES, BIOME_NAMES, TERRAIN_ARCHETYPES, TERRAIN_BIOMES } from '../terrain/landforms';
+import type { TerrainArchetype, TerrainBiome } from '../terrain/landforms';
 import { parseSeed } from '../terrain/rng';
 import type { AppContext } from './appContext';
 
@@ -21,6 +23,13 @@ function landCoverLegend(): HTMLElement {
     list.append(item);
   });
   return list;
+}
+
+/** Choice that leaves the landform or biome to the seed. */
+const AUTO = 'auto';
+
+function capitalise(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** Adds the "Map" section: contour-lines checkbox (default on), land-cover legend, fit-view button. */
@@ -65,7 +74,14 @@ export function addTerrainSection(context: AppContext): void {
     requestAnimationFrame(() => {
       setTimeout(() => {
         try {
-          context.setTerrain(generateTerrain(seed));
+          const archetype = landformSelect.value;
+          const biome = biomeSelect.value;
+          context.setTerrain(
+            generateTerrain(seed, {
+              ...(archetype === AUTO ? {} : { archetype }),
+              ...(biome === AUTO ? {} : { biome }),
+            }),
+          );
         } finally {
           busy = false;
           button.setDisabled(false);
@@ -81,6 +97,26 @@ export function addTerrainSection(context: AppContext): void {
     title: 'An integer, or any text (hashed to a seed)',
     value: String(context.terrain.seed),
     onEnter: regenerate,
+  });
+  const landformSelect = section.addSelect<TerrainArchetype | typeof AUTO>({
+    id: 'landform-select',
+    label: 'Landform',
+    title: 'The large-scale shape of the map. "From seed" lets the seed decide.',
+    options: [
+      { value: AUTO, label: 'From seed' },
+      ...TERRAIN_ARCHETYPES.map((value) => ({ value, label: capitalise(ARCHETYPE_NAMES[value]) })),
+    ],
+    value: AUTO,
+  });
+  const biomeSelect = section.addSelect<TerrainBiome | typeof AUTO>({
+    id: 'biome-select',
+    label: 'Biome',
+    title: 'How wooded and how settled the map is. "From seed" lets the seed decide.',
+    options: [
+      { value: AUTO, label: 'From seed' },
+      ...TERRAIN_BIOMES.map((value) => ({ value, label: capitalise(BIOME_NAMES[value]) })),
+    ],
+    value: AUTO,
   });
   const button = section.addButton({
     id: 'regenerate-button',

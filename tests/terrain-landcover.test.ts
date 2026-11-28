@@ -12,7 +12,8 @@ const terrainCache = new Map<number, Terrain>();
 function defaultTerrain(seed: number): Terrain {
   let terrain = terrainCache.get(seed);
   if (!terrain) {
-    terrain = generateTerrain(seed);
+    // The mix and the water system asserted here are those of a temperate river valley.
+    terrain = generateTerrain(seed, { archetype: 'riverValley', biome: 'temperate' });
     terrainCache.set(seed, terrain);
   }
   return terrain;

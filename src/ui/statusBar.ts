@@ -4,6 +4,7 @@
  * cell), an optional message in the middle, and the map facts (zoom, seed, size)
  * on the right.
  */
+import { ARCHETYPE_NAMES, BIOME_NAMES } from '../terrain/landforms';
 import { LAND_COVER_NAMES } from '../data/types';
 import type { Terrain } from '../data/types';
 import { isInsideMap, mapHeightM, mapWidthM, worldToCol, worldToRow } from '../terrain/sample';
@@ -79,6 +80,9 @@ function field(parent: HTMLElement, name: string, caption: string, extraClass = 
   parent.append(wrapper);
   return value;
 }
+
+const ARCHETYPE_LABELS: Readonly<Record<string, string>> = ARCHETYPE_NAMES;
+const BIOME_LABELS: Readonly<Record<string, string>> = BIOME_NAMES;
 
 export class StatusBar {
   private readonly xValue: HTMLElement;
@@ -164,7 +168,12 @@ export class StatusBar {
   setMapInfo(terrain: Terrain): void {
     const widthKm = mapWidthM(terrain) / 1000;
     const heightKm = mapHeightM(terrain) / 1000;
-    this.seedValue.textContent = String(terrain.seed);
+    // The landform and biome follow the seed (see src/terrain/landforms.ts).
+    const character = [terrain.archetype, terrain.biome]
+      .map((id, index) => (id === undefined ? undefined : (index === 0 ? ARCHETYPE_LABELS : BIOME_LABELS)[id] ?? id))
+      .filter((label): label is string => label !== undefined);
+    this.seedValue.textContent =
+      character.length > 0 ? `${terrain.seed} (${character.join(', ')})` : String(terrain.seed);
     this.sizeValue.textContent =
       `${terrain.widthCells} × ${terrain.heightCells} cells, ` +
       `${widthKm.toFixed(2)} × ${heightKm.toFixed(2)} km, ${terrain.cellSizeM} m/cell`;

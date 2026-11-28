@@ -31,6 +31,14 @@ import { hashUint32, mulberry32 } from './rng';
 
 const RAD_TO_DEG = 180 / Math.PI;
 
+/** Multipliers on the default (temperate) shares of forest, woodland and built-up land: the biome. */
+export interface LandCoverMixInput {
+  readonly forestScale: number;
+  readonly woodlandScale: number;
+  readonly builtScale: number;
+}
+const DEFAULT_MIX: LandCoverMixInput = { forestScale: 1, woodlandScale: 1, builtScale: 1 };
+
 /** Shorter map side at which the metre-valued parameters below apply unscaled (m). */
 const REFERENCE_EXTENT_M = Math.min(MAP_WIDTH_CELLS, MAP_HEIGHT_CELLS) * CELL_SIZE_M;
 
@@ -450,6 +458,8 @@ interface ClassificationContext {
    */
   readonly designCellSizeM: number;
   readonly seed: number;
+  /** Biome: multipliers on the default shares of forest, woodland and built-up land. */
+  readonly mix: LandCoverMixInput;
   readonly landCover: Uint8Array;
   readonly minElevationM: number;
   readonly reliefM: number;
@@ -483,7 +493,8 @@ function markBuiltUp(context: ClassificationContext, waterLevelM: number, distan
   const cellCount = elevationM.length;
   const cellAreaM2 = designCellSizeM * designCellSizeM;
   const random = mulberry32(hashUint32(seed ^ 0x62756c74));
-  const targetFraction = BUILT_FRACTION_MIN + (BUILT_FRACTION_MAX - BUILT_FRACTION_MIN) * random();
+  const targetFraction =
+    (BUILT_FRACTION_MIN + (BUILT_FRACTION_MAX - BUILT_FRACTION_MIN) * random()) * context.mix.builtScale;
   const clusterJitter = random() * 2 - 1;
   const targetCells = Math.round(targetFraction * cellCount);
   if (targetCells < 1) return;
@@ -623,8 +634,10 @@ function markVegetation(context: ClassificationContext): void {
   const { smoothSlopeDeg } = context;
   const cellCount = elevationM.length;
   const random = mulberry32(hashUint32(seed ^ 0x76656765));
-  const forestFraction = FOREST_FRACTION_MIN + (FOREST_FRACTION_MAX - FOREST_FRACTION_MIN) * random();
-  const woodlandFraction = WOODLAND_FRACTION_MIN + (WOODLAND_FRACTION_MAX - WOODLAND_FRACTION_MIN) * random();
+  const forestFraction =
+    (FOREST_FRACTION_MIN + (FOREST_FRACTION_MAX - FOREST_FRACTION_MIN) * random()) * context.mix.forestScale;
+  const woodlandFraction =
+    (WOODLAND_FRACTION_MIN + (WOODLAND_FRACTION_MAX - WOODLAND_FRACTION_MIN) * random()) * context.mix.woodlandScale;
 
   // Topographic position: height above the mean of the surrounding few hundred metres.
   const crestRadiusCells = Math.max(1, Math.round(CREST_NEIGHBOURHOOD_RADIUS_M / designCellSizeM));
@@ -846,6 +859,7 @@ export function classifyLandCover(
   heightCells: number,
   cellSizeM: number,
   seed: number,
+  mix: LandCoverMixInput = DEFAULT_MIX,
 ): Uint8Array {
   assertRaster(elevationM, widthCells, heightCells, cellSizeM);
   const cellCount = widthCells * heightCells;
@@ -870,6 +884,7 @@ export function classifyLandCover(
     heightCells,
     designCellSizeM,
     seed: seed >>> 0,
+    mix,
     landCover,
     minElevationM,
     reliefM: maxElevationM - minElevationM,

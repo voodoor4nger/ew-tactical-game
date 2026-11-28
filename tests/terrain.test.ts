@@ -18,7 +18,8 @@ const terrainCache = new Map<number, Terrain>();
 function defaultTerrain(seed: number): Terrain {
   let terrain = terrainCache.get(seed);
   if (!terrain) {
-    terrain = generateTerrain(seed);
+    // The structure asserted here is the river valley's; other seeds may be other landforms.
+    terrain = generateTerrain(seed, { archetype: 'riverValley', biome: 'temperate' });
     terrainCache.set(seed, terrain);
   }
   return terrain;

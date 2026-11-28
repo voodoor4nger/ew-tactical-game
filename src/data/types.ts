@@ -70,6 +70,10 @@ export interface Terrain {
   readonly landCover: Uint8Array;
   readonly minElevationM: number;
   readonly maxElevationM: number;
+  /** Large-scale landform the generator built (for example 'riverValley', 'coast'). */
+  readonly archetype?: string;
+  /** Land-cover character of the map (for example 'temperate', 'boreal'). */
+  readonly biome?: string;
 }
 
 // ---------------------------------------------------------------------------

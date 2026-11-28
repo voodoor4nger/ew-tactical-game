@@ -320,6 +320,7 @@ export function resolveScenarioEmitters(
       xM: position.xM,
       yM: position.yM,
       freqMhz: scenarioEmitter.freqMhz ?? threat.nominalFreqMhz,
+      ...(scenarioEmitter.overrides === undefined ? {} : { overrides: scenarioEmitter.overrides }),
     };
   });
 }

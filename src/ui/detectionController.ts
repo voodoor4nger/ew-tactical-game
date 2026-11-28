@@ -16,6 +16,7 @@
 import { evaluateDetections } from '../sim/detection';
 import type { DetectionState } from '../sim/detection';
 import { resolveScenarioEmitters } from '../sim/scenario';
+import type { Scenario, Terrain } from '../data/types';
 import type { AppContext } from './appContext';
 
 /** What the 'detections' debug probe returns. */
@@ -34,7 +35,13 @@ export interface DetectionProbe {
   readonly lastEvaluationMs: number;
 }
 
-export function addDetectionController(context: AppContext): void {
+/** Where the scenario's emitters come from when they can change at run time (the sandbox editor). */
+export interface ScenarioSource {
+  readonly scenario: Scenario;
+  onChange(listener: (what: 'emitters' | 'clutter') => void): unknown;
+}
+
+export function addDetectionController(context: AppContext, source?: ScenarioSource): void {
   const { state, data } = context;
   let evaluationCount = 0;
   let resolveCount = 0;
@@ -56,14 +63,19 @@ export function addDetectionController(context: AppContext): void {
   state.on('sensorChanged', evaluate);
   state.on('shadowingChanged', evaluate);
 
-  context.onTerrainChanged((terrain) => {
-    const emitters = resolveScenarioEmitters(data.scenario, data.threats, terrain);
+  const resolve = (terrain: Terrain): void => {
+    const emitters = resolveScenarioEmitters(source?.scenario ?? data.scenario, data.threats, terrain);
     const startMs = performance.now();
     const detections = evaluateDetections(state.sensors, emitters, data, terrain, state.shadowingEnabled);
     lastEvaluationMs = performance.now() - startMs;
     evaluationCount += 1;
     resolveCount += 1;
     state.setEmitters(emitters, detections);
+  };
+  context.onTerrainChanged(resolve);
+  // The sandbox editor changed the scenario's emitters: place them again.
+  source?.onChange((what) => {
+    if (what === 'emitters') resolve(context.terrain);
   });
 
   context.addDebugProbe('detections', (): DetectionProbe => ({

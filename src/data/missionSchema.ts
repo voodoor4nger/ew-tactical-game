@@ -3,6 +3,7 @@
  * supported operation). Pure; throws an Error that names the field.
  */
 import type {
+  EmitterOverrides,
   EmitterPathSettings,
   ExposureSettings,
   FlotKeyframe,
@@ -10,6 +11,7 @@ import type {
   OperationSettings,
   PhaseLine,
   ScoringSettings,
+  TransmitBehaviorSettings,
 } from './types';
 
 function fail(path: string, problem: string): never {
@@ -159,4 +161,50 @@ export function parseChance(value: unknown, path: string): number {
 /** Validates `mission.briefing`. */
 export function parseBriefing(value: unknown, path = 'mission.briefing'): string {
   return text(value, path);
+}
+
+/** Validates a transmit behaviour object. */
+export function parseBehavior(value: unknown, path: string): TransmitBehaviorSettings {
+  const raw = record(value, path);
+  if (raw.kind === 'continuous') return { kind: 'continuous' };
+  if (raw.kind !== 'intervals') fail(`${path}.kind`, "must be 'continuous' or 'intervals'");
+  const positive = (key: string): number => {
+    const result = finite(raw[key], `${path}.${key}`);
+    if (!(result > 0)) fail(`${path}.${key}`, `must be greater than 0, got ${result}`);
+    return result;
+  };
+  const onMinS = positive('onMinS');
+  const onMaxS = positive('onMaxS');
+  const offMinS = positive('offMinS');
+  const offMaxS = positive('offMaxS');
+  if (onMaxS < onMinS) fail(`${path}.onMaxS`, 'must not be less than onMinS');
+  if (offMaxS < offMinS) fail(`${path}.offMaxS`, 'must not be less than offMinS');
+  if (typeof raw.startsOn !== 'boolean') fail(`${path}.startsOn`, 'must be true or false');
+  return { kind: 'intervals', onMinS, onMaxS, offMinS, offMaxS, startsOn: raw.startsOn };
+}
+
+/** Validates an emitter's `overrides` block against its threat type's band. */
+export function parseEmitterOverrides(
+  value: unknown,
+  path: string,
+  band: { freqMinMhz: number; freqMaxMhz: number },
+): EmitterOverrides {
+  const raw = record(value, path);
+  knownKeys(raw, ['freqMhz', 'txPowerDbm', 'behavior', 'hopChannels'], path);
+  const result: { freqMhz?: number; txPowerDbm?: number; behavior?: TransmitBehaviorSettings; hopChannels?: number } = {};
+  if (raw.freqMhz !== undefined) {
+    const freqMhz = finite(raw.freqMhz, `${path}.freqMhz`);
+    if (freqMhz < band.freqMinMhz || freqMhz > band.freqMaxMhz) {
+      fail(`${path}.freqMhz`, `(${freqMhz}) must be inside ${band.freqMinMhz} to ${band.freqMaxMhz} MHz`);
+    }
+    result.freqMhz = freqMhz;
+  }
+  if (raw.txPowerDbm !== undefined) result.txPowerDbm = finite(raw.txPowerDbm, `${path}.txPowerDbm`);
+  if (raw.behavior !== undefined) result.behavior = parseBehavior(raw.behavior, `${path}.behavior`);
+  if (raw.hopChannels !== undefined) {
+    const hopChannels = finite(raw.hopChannels, `${path}.hopChannels`);
+    if (!Number.isInteger(hopChannels) || hopChannels < 2) fail(`${path}.hopChannels`, 'must be an integer of at least 2');
+    result.hopChannels = hopChannels;
+  }
+  return result;
 }

@@ -937,7 +937,7 @@ describe('validateGameData', () => {
     [
       'a misspelt optional field',
       set(['scenario', 'emitters', 0, 'freqMHz'], 45),
-      'scenario.json: emitters[0].freqMHz is not a known field (known fields: id, threatId, label, xM, yM, freqMhz, snap)',
+      'scenario.json: emitters[0].freqMHz is not a known field (known fields: id, threatId, label, xM, yM, freqMhz, snap, overrides)',
     ],
     [
       'an unknown scenario field',

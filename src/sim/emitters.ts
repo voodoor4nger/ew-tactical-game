@@ -4,30 +4,15 @@
  * query is a function of time, so the sim can be stepped, replayed or sampled at
  * any instant with the same answers.
  */
+import type { TransmitBehaviorSettings } from '../data/types';
 import { hashCoords, mixHash, streamSeed, uniform01, uniformBetween } from './random';
 
 // ---------------------------------------------------------------------------
 // Transmit schedules
 // ---------------------------------------------------------------------------
 
-/**
- * When an emitter is on the air.
- *  - 'continuous': always.
- *  - 'intervals': alternating transmissions and silences with uniformly
- *    distributed lengths. A voice net is short transmissions with long silences;
- *    a datalink is long transmissions with short silences.
- */
-export type TransmitBehavior =
-  | { readonly kind: 'continuous' }
-  | {
-      readonly kind: 'intervals';
-      readonly onMinS: number;
-      readonly onMaxS: number;
-      readonly offMinS: number;
-      readonly offMaxS: number;
-      /** True when the mission starts inside a transmission; otherwise inside a silence. */
-      readonly startsOn: boolean;
-    };
+/** When an emitter is on the air (see `TransmitBehaviorSettings`). */
+export type TransmitBehavior = TransmitBehaviorSettings;
 
 /** Push-to-talk voice net: bursts of 2 to 10 s, gaps of 20 to 120 s. */
 export const VOICE_NET_BEHAVIOR: TransmitBehavior = {

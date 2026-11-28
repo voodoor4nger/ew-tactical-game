@@ -370,6 +370,34 @@ export interface SensorType {
  */
 export type EmitterSnapRule = 'none' | 'land' | 'denseForest' | 'masked';
 
+/**
+ * When an emitter is on the air.
+ *  - 'continuous': always.
+ *  - 'intervals': alternating transmissions and silences with uniformly distributed
+ *    lengths (a voice net: short transmissions, long silences; a datalink: the reverse).
+ */
+export type TransmitBehaviorSettings =
+  | { readonly kind: 'continuous' }
+  | {
+      readonly kind: 'intervals';
+      readonly onMinS: number;
+      readonly onMaxS: number;
+      readonly offMinS: number;
+      readonly offMaxS: number;
+      /** True when the mission starts inside a transmission; otherwise inside a silence. */
+      readonly startsOn: boolean;
+    };
+
+/** Per-emitter departures from its threat type, set in the scenario editor. */
+export interface EmitterOverrides {
+  /** Fixed operating frequency (MHz) instead of one drawn from the seed. Ignored for hoppers. */
+  readonly freqMhz?: number;
+  readonly txPowerDbm?: number;
+  readonly behavior?: TransmitBehaviorSettings;
+  /** Number of channels in the hop set (hoppers only). */
+  readonly hopChannels?: number;
+}
+
 /** An emitter as authored in `scenario.json`. */
 export interface ScenarioEmitter {
   readonly id: string;
@@ -382,6 +410,8 @@ export interface ScenarioEmitter {
   /** Operating frequency (MHz). Defaults to the threat type's nominal frequency. */
   readonly freqMhz?: number;
   readonly snap: EmitterSnapRule;
+  /** Departures from the threat type for the mission simulation. */
+  readonly overrides?: EmitterOverrides;
 }
 
 /** A point in world metres. */
@@ -550,4 +580,6 @@ export interface Emitter {
   readonly xM: number;
   readonly yM: number;
   readonly freqMhz: number;
+  /** Departures from the threat type for the mission simulation. */
+  readonly overrides?: EmitterOverrides;
 }

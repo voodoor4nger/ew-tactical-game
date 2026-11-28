@@ -106,7 +106,7 @@ export class MissionSim {
 
   private readonly data: GameData;
   private readonly state: GameState;
-  private readonly clutter: readonly ClutterDefinition[];
+  private clutter: readonly ClutterDefinition[];
   private readonly paths: ReadonlyMap<string, MovementPath>;
   private terrain: Terrain;
   private emitterList: SimEmitter[] = [];
@@ -209,6 +209,11 @@ export class MissionSim {
     this.mission.setPhase('plan');
     this.teamsChanged.emit();
     this.possibleChanged.emit();
+  }
+
+  /** Replaces the background clutter; takes effect with the next `rebuild`. */
+  setClutter(clutter: readonly ClutterDefinition[]): void {
+    this.clutter = clutter;
   }
 
   // --- read access ------------------------------------------------------------------

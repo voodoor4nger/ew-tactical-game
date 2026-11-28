@@ -60,7 +60,12 @@ export interface MissionRuntime {
   onRebuilt(listener: () => void): Unsubscribe;
 }
 
-export function addMissionRuntime(context: AppContext, clutter: ClutterFile, kit: KitCatalogue): MissionRuntime {
+export function addMissionRuntime(
+  context: AppContext,
+  clutter: ClutterFile,
+  kit: KitCatalogue,
+  source?: { readonly clutter: ClutterFile; onChange(listener: (what: 'emitters' | 'clutter') => void): unknown },
+): MissionRuntime {
   const { state, data } = context;
   const settings = data.scenario.mission ?? DEFAULT_MISSION_SETTINGS;
   const rebuilt = new EventEmitter<void>();
@@ -72,6 +77,12 @@ export function addMissionRuntime(context: AppContext, clutter: ClutterFile, kit
     rebuilt.emit();
   };
   state.on('emittersChanged', rebuild);
+  // The sandbox editor changed the clutter: a new mission with it.
+  source?.onChange((what) => {
+    if (what !== 'clutter') return;
+    sim.setClutter(source.clutter.emitters);
+    rebuild();
+  });
 
   // The render loop feeds wall-clock time into the mission clock.
   context.pixi.ticker.add((ticker) => {

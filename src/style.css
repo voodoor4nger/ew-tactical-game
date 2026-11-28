@@ -1401,3 +1401,12 @@ body {
 .debrief-table tr.is-miss td:first-child { color: var(--color-danger); }
 .debrief-events { max-height: 140px; overflow-y: auto; font-family: var(--font-mono); font-size: 11px; }
 .top-bar-link { padding: 2px 10px; width: auto; }
+
+/* --- Sandbox editor ------------------------------------------------------------- */
+.top-bar-link.is-active { background: var(--color-warning); color: #111; border-color: var(--color-warning); }
+.sandbox-form { display: flex; flex-direction: column; gap: 3px; margin: var(--space-2) 0; }
+.sandbox-row { display: flex; flex-direction: column; gap: 1px; font-size: 11px; color: var(--color-text-muted); }
+.sandbox-row .control-input { font-family: var(--font-mono); font-size: 11px; padding: 2px 4px; }
+.sandbox-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.sandbox-actions .btn { width: auto; flex: 1 1 45%; padding: 3px 6px; font-size: 11px; }
+#sandbox-message.is-error { color: var(--color-danger); }

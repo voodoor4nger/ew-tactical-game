@@ -3,6 +3,7 @@
  * public/data/clutter.json. Clutter emitters have map positions and go through
  * `computeLink` like everything else. Pure functions.
  */
+import { parseBehavior } from '../data/missionSchema';
 import { buildSchedule, emitterSeed } from './emitters';
 import type { EmitterSide, SimEmitter, TransmitBehavior } from './emitters';
 
@@ -55,19 +56,14 @@ function text(value: unknown, path: string): string {
   return value;
 }
 
-/** Validates a transmit behaviour object (shared with the scenario loader). */
+/** Validates a transmit behaviour object. */
 export function validateBehavior(value: unknown, path: string): TransmitBehavior {
-  const raw = record(value, path);
-  if (raw.kind === 'continuous') return { kind: 'continuous' };
-  if (raw.kind !== 'intervals') fail(`${path}.kind`, "must be 'continuous' or 'intervals'");
-  const onMinS = positive(raw.onMinS, `${path}.onMinS`);
-  const onMaxS = positive(raw.onMaxS, `${path}.onMaxS`);
-  const offMinS = positive(raw.offMinS, `${path}.offMinS`);
-  const offMaxS = positive(raw.offMaxS, `${path}.offMaxS`);
-  if (onMaxS < onMinS) fail(`${path}.onMaxS`, 'must not be less than onMinS');
-  if (offMaxS < offMinS) fail(`${path}.offMaxS`, 'must not be less than offMinS');
-  if (typeof raw.startsOn !== 'boolean') fail(`${path}.startsOn`, 'must be true or false');
-  return { kind: 'intervals', onMinS, onMaxS, offMinS, offMaxS, startsOn: raw.startsOn };
+  try {
+    return parseBehavior(value, path);
+  } catch (error) {
+    // Same message, named after this file.
+    throw new Error(String(error instanceof Error ? error.message : error).replace('scenario.json:', 'clutter.json:'));
+  }
 }
 
 /** Validates the parsed content of clutter.json. Throws an Error naming the field on any problem. */

@@ -6,6 +6,8 @@
 import { Application } from 'pixi.js';
 import { loadGameData } from './data/loaders';
 import { addLobFeature } from './df/lobView';
+import { ScenarioDraft } from './editor/draft';
+import { addSandbox, loadSessionScenario } from './editor/sandbox';
 import type { GameData, MissionSettings } from './data/types';
 import { loadClutter, loadKit, loadThreatCards } from './data/missionData';
 import { addMissionScreens } from './game/missionScreens';
@@ -54,7 +56,11 @@ async function start(): Promise<void> {
   const statusBar = new StatusBar(requireElement('status-bar'));
   const inspectorElement = requireElement('inspector');
 
-  const [catalogue, clutter, kit] = await Promise.all([loadGameData(), loadClutter(), loadKit()]);
+  const [shipped, shippedClutter, kit] = await Promise.all([loadGameData(), loadClutter(), loadKit()]);
+  // A scenario loaded from a file in the sandbox replaces the shipped one for this browser session.
+  const loaded = loadSessionScenario(shipped);
+  const catalogue: GameData = loaded === null ? shipped : { ...shipped, scenario: loaded.scenario };
+  const clutter = loaded === null ? shippedClutter : loaded.clutter;
   // The player's receivers come from the kit catalogue (kit.json takes over the role of sensors.json).
   const data: GameData = { ...catalogue, sensors: kit.receivers.map(kitSensorType) };
   const threatCards = await loadThreatCards(data.threats.map((threat) => threat.id));
@@ -123,13 +129,14 @@ async function start(): Promise<void> {
 
   // Next in line: the scenario emitters and the detections are in the state before
   // any feature's own terrain listener runs.
-  addDetectionController(context);
+  const draft = new ScenarioDraft({ scenario: data.scenario, clutter }, data);
+  addDetectionController(context, draft);
 
   // The mission clock and emitter behaviour, then the receiver display that runs on it.
   const mainElement = requireElement('main');
   // In the mission game signals are found on the spectrum display, not revealed automatically.
   state.setAutoDetectEnabled(false);
-  const mission = addMissionRuntime(context, clutter, kit);
+  const mission = addMissionRuntime(context, clutter, kit, draft);
   missionTimeS = () => mission.engine.timeS;
   const screens = addMissionScreens(context, mission, threatCards);
   addTimeControls(
@@ -162,6 +169,7 @@ async function start(): Promise<void> {
   });
   context.addDebugProbe('score', () => mission.sim.score(threatCards));
   context.addDebugProbe('screens', () => screens);
+  addSandbox(context, mission, draft, mainElement);
   addSpectrumFeature(context, mission, mainElement);
 
   sidebar.setTitle('EW Tactical', data.scenario.name);

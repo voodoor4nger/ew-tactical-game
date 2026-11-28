@@ -52,6 +52,7 @@ export function buildEnemyEmitter(
   path: MovementPath | null = null,
 ): SimEmitter {
   const seed = emitterSeed(scenarioSeed, emitter.id);
+  const overrides = emitter.overrides ?? {};
   const hopSet =
     threat.hopping === null
       ? null
@@ -59,14 +60,15 @@ export function buildEnemyEmitter(
           seed,
           threat.freqMinMhz,
           threat.freqMaxMhz,
-          threat.hopping.channels,
+          overrides.hopChannels ?? threat.hopping.channels,
           Math.max(CHANNEL_RASTER_MHZ, threat.bandwidthHz / 1e6),
           threat.hopping.dwellMs,
         );
   const freqMhz =
     hopSet !== null
       ? (hopSet.channelsMhz[0] + hopSet.channelsMhz[hopSet.channelsMhz.length - 1]) / 2
-      : chooseFrequencyMhz(seed, threat.freqMinMhz, threat.freqMaxMhz, threat.bandwidthHz, CHANNEL_RASTER_MHZ);
+      : (overrides.freqMhz ??
+        chooseFrequencyMhz(seed, threat.freqMinMhz, threat.freqMaxMhz, threat.bandwidthHz, CHANNEL_RASTER_MHZ));
   return {
     id: emitter.id,
     label: emitter.label,
@@ -77,11 +79,11 @@ export function buildEnemyEmitter(
     yM: emitter.yM,
     antennaHeightM: threat.antennaHeightM,
     antennaGainDbi: threat.antennaGainDbi,
-    txPowerDbm: threat.txPowerDbm,
+    txPowerDbm: overrides.txPowerDbm ?? threat.txPowerDbm,
     bandwidthHz: threat.bandwidthHz,
     freqMhz,
     hopSet,
-    schedule: buildSchedule(threatBehavior(threat), missionLengthS, streamSeed(seed, 'schedule')),
+    schedule: buildSchedule(overrides.behavior ?? threatBehavior(threat), missionLengthS, streamSeed(seed, 'schedule')),
     path,
   };
 }

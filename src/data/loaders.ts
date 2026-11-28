@@ -37,7 +37,7 @@ import type {
   VegetationTable,
   MissionSettings,
 } from './types';
-import { parseBriefing, parseChance, parseExposure, parseOperation, parsePaths, parseScoring } from './missionSchema';
+import { parseBriefing, parseChance, parseEmitterOverrides, parseExposure, parseOperation, parsePaths, parseScoring } from './missionSchema';
 
 /** The parsed but unchecked contents of the four catalogue files. */
 export interface RawGameData {
@@ -150,6 +150,7 @@ const EMITTER_KEYS = [
   'yM',
   'freqMhz',
   'snap',
+  'overrides',
 ] as const satisfies readonly (keyof ScenarioEmitter)[];
 
 /** Every snap rule; the Record type makes the compiler insist that none is missing. */
@@ -583,9 +584,12 @@ function parseEmitter(
     const rules = Object.keys(SNAP_RULES).map(show).join(', ');
     failType(SCENARIO_FILE, keyPath(path, 'snap'), snap, `one of ${rules}`);
   }
+  const overridesValue = field(node, 'overrides');
+  const overrides =
+    overridesValue === undefined ? {} : { overrides: parseEmitterOverrides(overridesValue, `${keyPath(path, 'overrides')}`, threat) };
   if (field(node, 'freqMhz') === undefined) {
     // No operating frequency given: the emitter uses the threat type's nominal frequency.
-    return { id, threatId, label, xM, yM, snap };
+    return { id, threatId, label, xM, yM, snap, ...overrides };
   }
   const freqMhz = readNumber(node, 'freqMhz');
   if (freqMhz < threat.freqMinMhz || freqMhz > threat.freqMaxMhz) {
@@ -596,7 +600,7 @@ function parseEmitter(
         `range of threat ${show(threat.id)}`,
     );
   }
-  return { id, threatId, label, xM, yM, freqMhz, snap };
+  return { id, threatId, label, xM, yM, freqMhz, snap, ...overrides };
 }
 
 /** Highest scenario schema version this build reads. Version 1 has no `mission` block. */

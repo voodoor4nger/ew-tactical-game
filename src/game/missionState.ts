@@ -6,6 +6,7 @@
 import { Emitter as EventEmitter } from '../render/emitter';
 import type { Unsubscribe } from '../render/emitter';
 import type { Lob } from '../df/bearing';
+import type { Fix, FixSolution } from '../df/fix';
 import { trackFromTag } from '../spectrum/tracks';
 import type { SignalTrack, TagRequest, TrackIdentity } from '../spectrum/tracks';
 
@@ -16,6 +17,8 @@ export interface MissionStateEvents {
   phaseChanged: MissionPhase;
   /** The list of lines of bearing changed. */
   lobsChanged: readonly Lob[];
+  /** A current fix or a nomination changed. */
+  fixesChanged: void;
   /** The list of tracks changed (added, removed, identified, seen again). */
   tracksChanged: readonly SignalTrack[];
   /** Id of the selected track, or null. */
@@ -33,9 +36,13 @@ export class MissionState {
   private currentPhase: MissionPhase = 'plan';
   private lobList: Lob[] = [];
   private nextLobNumber = 1;
+  private readonly currentFixByTrack = new Map<string, Fix>();
+  private nominated: Fix[] = [];
+  private nextFixNumber = 1;
   private readonly events: EmitterMap = {
     phaseChanged: new EventEmitter<MissionPhase>(),
     lobsChanged: new EventEmitter<readonly Lob[]>(),
+    fixesChanged: new EventEmitter<void>(),
     tracksChanged: new EventEmitter<readonly SignalTrack[]>(),
     trackSelectionChanged: new EventEmitter<string | null>(),
   };
@@ -72,6 +79,63 @@ export class MissionState {
     this.lobList = [...this.lobList, stored];
     this.events.lobsChanged.emit(this.lobList);
     return stored;
+  }
+
+  /** The latest computed fix of each track that has one (not yet submitted). */
+  get currentFixes(): readonly Fix[] {
+    return [...this.currentFixByTrack.values()];
+  }
+
+  currentFixOf(trackId: string): Fix | null {
+    return this.currentFixByTrack.get(trackId) ?? null;
+  }
+
+  /** The fixes the player has submitted for scoring: at most one per track (the latest). */
+  get nominatedFixes(): readonly Fix[] {
+    return this.nominated;
+  }
+
+  nominatedFixOf(trackId: string): Fix | null {
+    return this.nominated.find((fix) => fix.trackId === trackId) ?? null;
+  }
+
+  /** Stores (or with null removes) the current fix of a track. */
+  setCurrentFix(trackId: string, solution: (FixSolution & { timeS: number; lobIds: readonly string[] }) | null): void {
+    if (solution === null) {
+      if (!this.currentFixByTrack.delete(trackId)) return;
+    } else {
+      this.currentFixByTrack.set(trackId, {
+        ...solution,
+        id: `${trackId}-fix`,
+        trackId,
+        nominated: false,
+        nominatedAtS: null,
+        aged: false,
+      });
+    }
+    this.events.fixesChanged.emit();
+  }
+
+  /** Submits the current fix of a track for scoring, replacing an earlier nomination of that track. */
+  nominateFix(trackId: string, timeS: number): Fix | null {
+    const current = this.currentFixByTrack.get(trackId);
+    if (current === undefined) return null;
+    const fix: Fix = { ...current, id: `F${this.nextFixNumber}`, nominated: true, nominatedAtS: timeS };
+    this.nextFixNumber += 1;
+    this.nominated = [...this.nominated.filter((entry) => entry.trackId !== trackId), fix];
+    this.events.fixesChanged.emit();
+    return fix;
+  }
+
+  /** Marks the nominated fixes of some tracks as aged (their emitter has moved since). */
+  ageNominatedFixes(trackIds: readonly string[]): void {
+    let changed = false;
+    this.nominated = this.nominated.map((fix) => {
+      if (fix.aged || !trackIds.includes(fix.trackId)) return fix;
+      changed = true;
+      return { ...fix, aged: true };
+    });
+    if (changed) this.events.fixesChanged.emit();
   }
 
   get tracks(): readonly SignalTrack[] {
@@ -113,6 +177,7 @@ export class MissionState {
   removeTrack(id: string): boolean {
     if (this.getTrack(id) === undefined) return false;
     this.trackList = this.trackList.filter((track) => track.id !== id);
+    this.currentFixByTrack.delete(id);
     this.events.tracksChanged.emit(this.trackList);
     if (this.selectedId === id) this.selectTrack(null);
     return true;
@@ -136,6 +201,11 @@ export class MissionState {
       this.events.lobsChanged.emit(this.lobList);
     }
     this.nextLobNumber = 1;
+    const hadFixes = this.currentFixByTrack.size > 0 || this.nominated.length > 0;
+    this.currentFixByTrack.clear();
+    this.nominated = [];
+    this.nextFixNumber = 1;
+    if (hadFixes) this.events.fixesChanged.emit();
     if (hadTracks) this.events.tracksChanged.emit(this.trackList);
     if (this.selectedId !== null) {
       this.selectedId = null;

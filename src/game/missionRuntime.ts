@@ -7,6 +7,7 @@ import { sensorStation } from '../data/stations';
 import type { ExternalNoiseEnvironment, LinkResult, MissionSettings, PlacedSensor, Station } from '../data/types';
 import { takeBearing } from '../df/bearing';
 import type { BearingFailure, Lob } from '../df/bearing';
+import { fixFromLobs } from '../df/fix';
 import { bearingDeg } from '../rf/antenna';
 import { Emitter as EventEmitter } from '../render/emitter';
 import type { Unsubscribe } from '../render/emitter';
@@ -159,6 +160,15 @@ export function addMissionRuntime(context: AppContext, clutter: ClutterFile, kit
     return sources;
   };
 
+  // Every track's current fix follows its bearings.
+  missionState.on('lobsChanged', () => {
+    for (const track of missionState.tracks) {
+      const lobs = missionState.lobsOfTrack(track.id);
+      if (lobs.length < 2) continue;
+      missionState.setCurrentFix(track.id, fixFromLobs(lobs));
+    }
+  });
+
   const takeTeamBearing: MissionRuntime['takeBearing'] = (sensorId, trackId) => {
     const sensor = state.getSensor(sensorId);
     const track = missionState.getTrack(trackId);
@@ -244,6 +254,8 @@ export function addMissionRuntime(context: AppContext, clutter: ClutterFile, kit
     cache: { size: linkCache.size, hits: linkCache.hits, misses: linkCache.misses },
     tracks: missionState.tracks,
     lobs: missionState.lobs,
+    currentFixes: missionState.currentFixes,
+    nominatedFixes: missionState.nominatedFixes,
     selectedTrackId: missionState.selectedTrackId,
   }));
   return runtime;

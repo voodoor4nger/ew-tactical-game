@@ -6,10 +6,30 @@
 import { formatMissionClock } from '../game/timeControls';
 import type { MissionRuntime } from '../game/missionRuntime';
 import { LobLayer, teamColor } from '../render/lobLayer';
-import type { LobDrawSpec } from '../render/lobLayer';
+import type { EllipseDrawSpec, LobDrawSpec } from '../render/lobLayer';
 import type { AppContext } from '../ui/appContext';
 import { lobOpacity } from './bearing';
 import type { Lob } from './bearing';
+import type { Fix } from './fix';
+
+const CURRENT_FIX_COLOR = 0xffffff;
+const NOMINATED_FIX_COLOR = 0xff8a3d;
+
+/** Draw specification of a fix ellipse: the current fix dashed and white, a nomination solid and orange. */
+export function ellipseDrawSpec(fix: Fix): EllipseDrawSpec {
+  return {
+    id: fix.id,
+    xM: fix.xM,
+    yM: fix.yM,
+    semiMajorM: fix.semiMajorM,
+    semiMinorM: fix.semiMinorM,
+    orientationDeg: fix.orientationDeg,
+    color: fix.nominated ? NOMINATED_FIX_COLOR : CURRENT_FIX_COLOR,
+    opacity: fix.aged ? 0.45 : 1,
+    label: fix.nominated ? `${fix.id} ${fix.trackId}${fix.aged ? ' aged' : ''}` : `${fix.trackId} fix`,
+    dashed: !fix.nominated || fix.aged,
+  };
+}
 
 /** Draw specification of one bearing at mission time `timeS`. */
 export function lobDrawSpec(lob: Lob, timeS: number, selectedTrackId: string | null): LobDrawSpec {
@@ -33,6 +53,11 @@ export function addLobFeature(context: AppContext, runtime: MissionRuntime): Lob
     const selected = runtime.state.selectedTrackId;
     layer.setLobs(runtime.state.lobs.map((lob) => lobDrawSpec(lob, timeS, selected)));
   };
+  const renderFixes = (): void => {
+    layer.setEllipses([...runtime.state.currentFixes, ...runtime.state.nominatedFixes].map(ellipseDrawSpec));
+  };
+  runtime.state.on('fixesChanged', renderFixes);
+  renderFixes();
   runtime.state.on('lobsChanged', render);
   runtime.state.on('trackSelectionChanged', render);
   // Ageing: once a second of mission time is plenty.

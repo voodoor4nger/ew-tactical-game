@@ -1346,3 +1346,7 @@ body {
 
 .spectrum-bearing-note { font-family: var(--font-mono); font-size: 11px; color: var(--color-text); }
 .spectrum-tag[hidden] { display: none; }
+
+.signal-row-fix.is-warning { color: var(--color-warning); }
+.signal-row-nominate { margin-top: 4px; padding: 1px 8px; width: auto; font-size: 11px; }
+.signal-row-nominate[hidden] { display: none; }

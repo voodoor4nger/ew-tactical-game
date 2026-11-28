@@ -48,7 +48,7 @@ export interface AppContext {
   readonly sim: SimClient;
   /** The #map element that hosts the canvas. */
   readonly mapElement: HTMLElement;
-  /** The right-hand #inspector container (hidden until a later milestone fills it). */
+  /** The right-hand #inspector container: the link inspector (src/ui/linkInspector.ts) fills and shows it. */
   readonly inspectorElement: HTMLElement;
 
   /**

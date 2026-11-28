@@ -26,7 +26,9 @@
  * The current sensor / emitter pair (what the link inspector shows) is
  * `state.selectedPair`: the selected sensor, the selected emitter and their entry in
  * `state.detections`, or null unless both are selected. It can change with
- * 'selectionChanged', 'emitterSelectionChanged' and 'detectionsChanged'.
+ * 'selectionChanged', 'emitterSelectionChanged' and 'detectionsChanged'. Views
+ * choose a pair with `inspectEmitter` (marker or list row) and `inspectPair` (link
+ * line); clearing the emitter selection ends it.
  *
  * Extending the store: add the field, a setter that compares and emits, and an
  * entry in `GameStateEvents`.
@@ -549,6 +551,33 @@ export class GameState {
     this.selectedEmitterIdValue = id;
     this.emit('emitterSelectionChanged', id);
     return true;
+  }
+
+  /**
+   * Chooses an emitter for the link inspector: selects it and, when no sensor is
+   * selected at that moment, also selects the emitter's best sensor
+   * (`EmitterDetection.bestSensorId`), so that `selectedPair` exists at once. A
+   * selected sensor is kept: the pair is then that sensor with the new emitter.
+   * Returns false (unchanged) for an unknown or hidden emitter.
+   */
+  inspectEmitter(emitterId: string): boolean {
+    if (!this.isEmitterVisible(emitterId)) return false;
+    if (this.selectedId === null) {
+      const bestSensorId = this.emitterDetection(emitterId)?.bestSensorId ?? null;
+      if (bestSensorId !== null) this.selectSensor(bestSensorId);
+    }
+    return this.selectEmitter(emitterId);
+  }
+
+  /**
+   * Selects both ends of a link (a clicked link line), which makes them the
+   * `selectedPair`. Returns false (unchanged) for an unknown sensor and for an
+   * unknown or hidden emitter.
+   */
+  inspectPair(sensorId: string, emitterId: string): boolean {
+    if (this.getSensor(sensorId) === undefined || !this.isEmitterVisible(emitterId)) return false;
+    this.selectSensor(sensorId);
+    return this.selectEmitter(emitterId);
   }
 
   // -------------------------------------------------------------------------

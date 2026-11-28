@@ -7,7 +7,11 @@
  * z-indices, so both stay below the sensor markers:
  *
  *   link-lines       one thin line per detecting sensor / emitter pair, constant
- *                    width on screen (redrawn when the zoom changes)
+ *                    width on screen (redrawn when the zoom changes), and on top
+ *                    of them the INSPECTED link (the pair the link inspector
+ *                    shows): a strong white line, solid when that sensor detects
+ *                    the emitter and dashed when it does not. It is drawn for any
+ *                    pair, detection or not.
  *   emitter-markers  one marker per shown emitter, scaled by 1 / camera.scale so it
  *                    is drawn in SCREEN pixels like the sensor markers
  *
@@ -22,11 +26,15 @@
  *
  * Interaction: a primary-button press on a marker reports `onSelect` and stops
  * propagation (the camera neither pans nor reports a map click); pointer over /
- * out report `onHover`. The layer never changes the game state itself.
+ * out report `onHover`. The link lines are not display objects of their own:
+ * `linkAt` hit-tests a map position against them (the owner calls it from the
+ * camera's click and hover events). The layer never changes the game state itself.
  */
 import { Circle, Container, Graphics, Text } from 'pixi.js';
 import type { FederatedPointerEvent } from 'pixi.js';
 import type { Camera } from './camera';
+import { nearestLink } from './linkHitTest';
+import type { LinkSegment } from './linkHitTest';
 
 // --- geometry, all in screen pixels -----------------------------------------
 /** Centre to corner of the diamond. */
@@ -46,6 +54,11 @@ const LABEL_AVOID_MARGIN_PX = 14;
 const LINK_WIDTH_PX = 1.25;
 const LINK_EMPHASIS_WIDTH_PX = 2.25;
 const LINK_CASING_EXTRA_PX = 2;
+/** The inspected link: width, and the dash pattern of a pair that is not a detection. */
+const INSPECTED_WIDTH_PX = 3.25;
+const INSPECTED_CASING_EXTRA_PX = 3.5;
+const INSPECTED_DASH_PX = 10;
+const INSPECTED_GAP_PX = 7;
 
 // --- colours -----------------------------------------------------------------
 /** The threat colour: --color-threat in style.css. */
@@ -56,6 +69,7 @@ const THREAT_DARK_COLOR = 0x241003;
 const OUTLINE_COLOR = 0x02060a;
 const RING_COLOR = 0xffffff;
 const HIGHLIGHT_RING_COLOR = 0xffd9bd;
+const INSPECTED_COLOR = 0xffffff;
 const PLATE_COLOR = 0x070a0e;
 const DETAIL_TEXT_COLOR = 0xe3e9f0;
 const DETAIL_DIM_TEXT_COLOR = 0xa3afbc;
@@ -85,6 +99,18 @@ export interface LinkLineSpec {
   readonly emitterYM: number;
   /** The sensor is the emitter's best sensor: drawn a little stronger. */
   readonly best: boolean;
+}
+
+/** The link the inspector shows: drawn on top of the link lines, whether or not it is a detection. */
+export interface InspectedLinkSpec {
+  readonly sensorId: string;
+  readonly emitterId: string;
+  readonly sensorXM: number;
+  readonly sensorYM: number;
+  readonly emitterXM: number;
+  readonly emitterYM: number;
+  /** The sensor detects the emitter: solid line. False: dashed. */
+  readonly detected: boolean;
 }
 
 export interface EmitterMarkerCallbacks {
@@ -307,6 +333,7 @@ export class EmitterMarkerLayer {
   private readonly markerContainer = new Container();
   private readonly markers = new Map<string, EmitterMarker>();
   private links: readonly LinkLineSpec[] = [];
+  private inspected: InspectedLinkSpec | null = null;
   /** World positions the labels should not cover (the sensor markers). */
   private avoidPoints: readonly { readonly xM: number; readonly yM: number }[] = [];
   private selectedId: string | null = null;
@@ -416,6 +443,43 @@ export class EmitterMarkerLayer {
     this.drawLinks();
   }
 
+  /** The link the inspector shows (null: none). Drawn on top of the link lines. */
+  setInspectedLink(link: InspectedLinkSpec | null): void {
+    const previous = this.inspected;
+    if (
+      previous === link ||
+      (previous !== null &&
+        link !== null &&
+        previous.sensorId === link.sensorId &&
+        previous.emitterId === link.emitterId &&
+        previous.sensorXM === link.sensorXM &&
+        previous.sensorYM === link.sensorYM &&
+        previous.emitterXM === link.emitterXM &&
+        previous.emitterYM === link.emitterYM &&
+        previous.detected === link.detected)
+    ) {
+      return;
+    }
+    this.inspected = link === null ? null : { ...link };
+    this.drawLinks();
+  }
+
+  /** The inspected link drawn now, or null. */
+  get inspectedLink(): InspectedLinkSpec | null {
+    return this.inspected;
+  }
+
+  /**
+   * The link line under a map position (world metres), or null: the nearest line
+   * within `tolerancePx` screen pixels. The inspected link counts as a line too.
+   */
+  linkAt(xM: number, yM: number, tolerancePx: number): { sensorId: string; emitterId: string } | null {
+    const candidates: Array<LinkLineSpec | InspectedLinkSpec> = [...this.links];
+    if (this.inspected !== null) candidates.push(this.inspected);
+    const hit = nearestLink(candidates, xM, yM, tolerancePx / this.camera.scale);
+    return hit === null ? null : { sensorId: hit.sensorId, emitterId: hit.emitterId };
+  }
+
   /** Marks the marker with this id as selected (null: none). */
   setSelected(id: string | null): void {
     if (id === this.selectedId) return;
@@ -437,6 +501,7 @@ export class EmitterMarkerLayer {
     for (const marker of this.markers.values()) marker.destroy();
     this.markers.clear();
     this.links = [];
+    this.inspected = null;
     this.linkContainer.destroy({ children: true, context: true });
     this.markerContainer.destroy({ children: true, context: true });
   }
@@ -507,18 +572,28 @@ export class EmitterMarkerLayer {
     if (this.camera.scale !== this.linkScale) this.drawLinks();
   }
 
+  /**
+   * A link line is drawn stronger for the hovered emitter and for the selected one.
+   * While a link is inspected only that link stands out for the selected emitter:
+   * its other links keep the ordinary style.
+   */
+  private isEmphasised(link: LinkLineSpec): boolean {
+    if (link.emitterId === this.highlightedId) return true;
+    return this.inspected === null && link.emitterId === this.selectedId;
+  }
+
   /** Redraws the link lines in world metres with widths that give constant screen widths. */
   private drawLinks(): void {
     const graphics = this.linkGraphics;
     const metresPerPx = 1 / this.camera.scale;
     this.linkScale = this.camera.scale;
     graphics.clear();
-    const segment = (link: LinkLineSpec): Graphics =>
+    const segment = (link: LinkSegment): Graphics =>
       graphics.moveTo(link.sensorXM, link.sensorYM).lineTo(link.emitterXM, link.emitterYM);
 
     // All casings first, so no casing darkens another line.
     for (const link of this.links) {
-      const emphasised = link.emitterId === this.selectedId || link.emitterId === this.highlightedId;
+      const emphasised = this.isEmphasised(link);
       const widthPx = emphasised ? LINK_EMPHASIS_WIDTH_PX : LINK_WIDTH_PX;
       segment(link).stroke({
         width: (widthPx + LINK_CASING_EXTRA_PX) * metresPerPx,
@@ -528,7 +603,7 @@ export class EmitterMarkerLayer {
       });
     }
     for (const link of this.links) {
-      const emphasised = link.emitterId === this.selectedId || link.emitterId === this.highlightedId;
+      const emphasised = this.isEmphasised(link);
       segment(link).stroke({
         width: (emphasised ? LINK_EMPHASIS_WIDTH_PX : LINK_WIDTH_PX) * metresPerPx,
         color: emphasised ? HIGHLIGHT_RING_COLOR : THREAT_COLOR,
@@ -536,5 +611,37 @@ export class EmitterMarkerLayer {
         cap: 'round',
       });
     }
+
+    // The inspected link on top: dark casing, then the white core (dashed for a pair that is not a detection).
+    const inspected = this.inspected;
+    if (inspected === null) return;
+    const dxM = inspected.emitterXM - inspected.sensorXM;
+    const dyM = inspected.emitterYM - inspected.sensorYM;
+    const lengthM = Math.hypot(dxM, dyM);
+    if (!(lengthM > 0)) return;
+    segment(inspected).stroke({
+      width: (INSPECTED_WIDTH_PX + INSPECTED_CASING_EXTRA_PX) * metresPerPx,
+      color: OUTLINE_COLOR,
+      alpha: 0.6,
+      cap: 'round',
+    });
+    if (inspected.detected) {
+      segment(inspected).stroke({ width: INSPECTED_WIDTH_PX * metresPerPx, color: INSPECTED_COLOR, cap: 'round' });
+      return;
+    }
+    const dashM = INSPECTED_DASH_PX * metresPerPx;
+    const periodM = dashM + INSPECTED_GAP_PX * metresPerPx;
+    // The pattern is centred, so both ends of the line start with the same piece of dash.
+    const dashCount = Math.max(1, Math.round((lengthM + periodM - dashM) / periodM));
+    const offsetM = (lengthM - (dashCount * periodM - (periodM - dashM))) / 2;
+    for (let index = 0; index < dashCount; index += 1) {
+      const startM = Math.max(0, offsetM + index * periodM);
+      const endM = Math.min(lengthM, offsetM + index * periodM + dashM);
+      if (!(endM > startM)) continue;
+      graphics
+        .moveTo(inspected.sensorXM + (dxM * startM) / lengthM, inspected.sensorYM + (dyM * startM) / lengthM)
+        .lineTo(inspected.sensorXM + (dxM * endM) / lengthM, inspected.sensorYM + (dyM * endM) / lengthM);
+    }
+    graphics.stroke({ width: INSPECTED_WIDTH_PX * metresPerPx, color: INSPECTED_COLOR, cap: 'butt' });
   }
 }

@@ -16,6 +16,7 @@ import { addDetectionController } from './ui/detectionController';
 import { addDetectionFeature } from './ui/detectionPanel';
 import { showFatalError } from './ui/fatalError';
 import { GameState } from './ui/gameState';
+import { addLinkInspector } from './ui/linkInspector';
 import { addMapSection, addTerrainSection } from './ui/mapControls';
 import { addOverlayFeature } from './ui/overlayPanel';
 import { addSensorFeature } from './ui/sensorPanel';
@@ -93,6 +94,7 @@ async function start(): Promise<void> {
   sidebar.setTitle('EW Tactical', data.scenario.name);
   addSensorFeature(context);
   addDetectionFeature(context);
+  addLinkInspector(context);
   addThreatFeature(context);
   addOverlayFeature(context);
   addMapSection(context);

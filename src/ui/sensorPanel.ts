@@ -98,12 +98,13 @@ function addSensorInput(context: AppContext): void {
   document.addEventListener('keydown', (event) => {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === 'Escape') {
-      // First press leaves placement mode, the next one clears the selection
-      // (the sensor and the emitter, so no sensor / emitter pair stays current).
+      // One step per press: leave placement mode; else clear the emitter selection,
+      // which closes the link inspector (the sensor and its overlay stay); else
+      // clear the sensor selection.
       if (state.armedTypeId !== null) state.disarmPlacement();
       else if (!isTypingTarget(event.target)) {
-        state.selectEmitter(null);
-        state.selectSensor(null);
+        if (state.selectedEmitterId !== null) state.selectEmitter(null);
+        else state.selectSensor(null);
       }
       return;
     }

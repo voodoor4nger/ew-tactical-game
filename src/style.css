@@ -39,7 +39,7 @@
 
   /* Metrics */
   --sidebar-width: 300px;
-  --inspector-width: 380px;
+  --inspector-width: 440px;
   --status-height: 28px;
   --radius: 3px;
   --space-1: 4px;
@@ -117,9 +117,10 @@ body {
 }
 
 #inspector {
+  display: flex;
+  flex-direction: column;
   width: var(--inspector-width);
   min-height: 0;
-  overflow-y: auto;
   background: var(--color-panel);
   border-left: 1px solid var(--color-border);
 }
@@ -808,6 +809,405 @@ body {
   border: 1px solid #05080d;
   border-radius: 1px;
   background: #ffffff;
+}
+
+/* -------------------------------------------------------- link inspector */
+
+.inspector-titlebar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-panel-raised);
+}
+
+.inspector-title {
+  margin: 0;
+  color: var(--color-accent-strong);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.inspector-close {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.inspector-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
+}
+
+.inspector-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.inspector-section-title {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+/* The two ends of the link: emitter (TX) on the left, sensor (RX) on the right, as in the chart. */
+.inspector-ends {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.inspector-end {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 5px var(--space-2);
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-threat);
+  border-radius: var(--radius);
+  background: var(--color-input);
+}
+
+.inspector-end.is-sensor {
+  border-left-color: var(--color-sensor);
+}
+
+.inspector-end-name {
+  overflow: hidden;
+  color: var(--color-threat);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inspector-end.is-sensor .inspector-end-name {
+  color: var(--color-sensor);
+}
+
+.inspector-end-role {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.inspector-ends-arrow {
+  color: var(--color-text-faint);
+  font-size: 15px;
+}
+
+/* Three facts side by side: caption above value. */
+.inspector-facts {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: auto auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 var(--space-2);
+}
+
+.inspector-facts dd {
+  color: var(--color-text);
+  font-size: 12px;
+}
+
+.inspector-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+.inspector-verdict {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.inspector-badge {
+  padding: 2px var(--space-2);
+  border: 1px solid var(--color-danger);
+  border-radius: var(--radius);
+  color: var(--color-danger);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.inspector-badge[data-detected='true'] {
+  border-color: var(--color-ok);
+  background: var(--color-ok);
+  color: var(--color-accent-contrast);
+}
+
+.inspector-verdict-pd {
+  color: var(--color-text);
+  font-size: 12px;
+}
+
+.inspector-los {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-text);
+  font-size: 12px;
+}
+
+.inspector-los-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--color-danger);
+}
+
+.inspector-los[data-los='clear'] .inspector-los-dot {
+  background: var(--color-ok);
+}
+
+.inspector-los[data-los='fresnel'] .inspector-los-dot {
+  background: var(--color-warning);
+}
+
+.inspector-band-note {
+  margin: 0;
+  padding: 5px var(--space-2);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius);
+  color: var(--color-warning);
+  font-size: 12px;
+}
+
+.inspector-explanation {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* --- path profile chart --- */
+
+.profile-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.profile-chart-frame {
+  position: relative;
+  width: 100%;
+  height: 250px;
+}
+
+.profile-chart-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+/* Always two lines, so the legend below does not move while the pointer is over the chart. */
+.profile-chart-readout {
+  min-height: 2.8em;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+  white-space: pre-line;
+}
+
+.profile-chart-readout.is-blocked {
+  color: var(--color-warning);
+}
+
+.profile-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-3);
+}
+
+.profile-swatch {
+  flex: none;
+  width: 16px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.profile-swatch.is-terrain {
+  border-top: 1px solid #6c7b8e;
+  background: #2f3b4a;
+}
+.profile-swatch.is-bulge {
+  height: 0;
+  border-top: 2px solid #c59bff;
+  border-radius: 0;
+}
+.profile-swatch.is-ray {
+  height: 0;
+  border-top: 2px solid #f4f7fa;
+  border-radius: 0;
+}
+.profile-swatch.is-fresnel {
+  border: 1px solid rgba(98, 176, 255, 0.8);
+  border-radius: 50%;
+  background: rgba(98, 176, 255, 0.14);
+}
+.profile-swatch.is-limit {
+  height: 0;
+  border-top: 2px dashed #62b0ff;
+  border-radius: 0;
+}
+.profile-swatch.is-edge {
+  width: 0;
+  height: 0;
+  margin: 0 3px;
+  border-top: 9px solid var(--color-warning);
+  border-right: 5px solid transparent;
+  border-left: 5px solid transparent;
+  border-radius: 0;
+}
+.profile-swatch.is-light {
+  background: rgb(176, 222, 110);
+}
+.profile-swatch.is-dense {
+  background: rgb(46, 160, 96);
+}
+.profile-swatch.is-counted {
+  background: linear-gradient(90deg, rgba(46, 160, 96, 0.3) 0 50%, rgb(46, 160, 96) 50% 100%);
+}
+.profile-swatch.is-clearance {
+  width: 0;
+  height: 11px;
+  margin: 0 7px;
+  border-left: 2px solid var(--color-ok);
+  border-radius: 0;
+}
+
+/* --- budget table --- */
+
+.budget-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.budget-heading th {
+  padding: var(--space-2) 0 3px;
+  border-bottom: 1px solid var(--color-border-strong);
+  color: var(--color-text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.budget-table tbody:first-child .budget-heading th {
+  padding-top: 0;
+}
+
+.budget-row th,
+.budget-row td {
+  padding: 3px 0;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: top;
+}
+
+.budget-term {
+  font-weight: 400;
+  text-align: left;
+}
+
+.budget-label {
+  display: block;
+  color: var(--color-text);
+}
+
+.budget-detail {
+  display: block;
+  color: var(--color-text-faint);
+  font-size: var(--font-size-small);
+}
+
+.budget-value,
+.budget-unit {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.budget-value {
+  padding-left: var(--space-2) !important;
+  color: var(--color-text);
+  text-align: right;
+}
+
+.budget-unit {
+  width: 4.2em;
+  padding-left: 5px !important;
+  color: var(--color-text-muted);
+}
+
+/* Breakdown lines under a term: indented and lighter, they are not part of the sum. */
+.budget-row.is-sub .budget-term {
+  padding-left: var(--space-3);
+}
+
+.budget-row.is-sub .budget-label,
+.budget-row.is-sub .budget-value {
+  color: var(--color-text-muted);
+}
+
+/* Lines the rows above add up to. */
+.budget-row.is-result .budget-label,
+.budget-row.is-result .budget-value {
+  font-weight: 700;
+}
+
+.budget-row[data-key='pr'] th,
+.budget-row[data-key='pr'] td {
+  border-top: 1px solid var(--color-text-muted);
+}
+
+.budget-row[data-tone='good'] .budget-value {
+  color: var(--color-ok);
+}
+
+.budget-row[data-tone='bad'] .budget-value {
+  color: var(--color-danger);
+}
+
+.budget-row[data-tone='muted'] .budget-value,
+.budget-row[data-tone='muted'] .budget-label {
+  color: var(--color-text-faint);
 }
 
 /* ----------------------------------------------------------- fatal error */

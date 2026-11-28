@@ -10,11 +10,17 @@
  * no row and no other trace here. The detection state itself is kept up to date by
  * the detection controller; this module only renders `context.state`.
  *
- *   marker or row click -> state.selectEmitter(id)     (Escape clears it, see sensorPanel)
+ *   marker or row click -> state.inspectEmitter(id): selects the emitter and, when no
+ *                          sensor is selected, its best sensor, so the link inspector
+ *                          opens at once (Escape clears it, see sensorPanel)
+ *   link line click     -> state.inspectPair(sensorId, emitterId): both ends
  *   marker or row hover -> highlight on the map and in the list (view state only)
+ *
+ * The pair the inspector shows (`state.selectedPair`) is drawn as a strong white
+ * line on top of the link lines, also when that sensor does not detect the emitter.
  */
 import { EmitterMarkerLayer } from '../render/emitterMarkers';
-import type { EmitterMarkerSnapshot, LinkLineSpec } from '../render/emitterMarkers';
+import type { EmitterMarkerSnapshot, InspectedLinkSpec, LinkLineSpec } from '../render/emitterMarkers';
 import type { AppContext } from './appContext';
 import { buildEmitterViews, detectionLinks, detectionSummaryText, emitterReadout } from './emitterViews';
 import type { EmitterView } from './emitterViews';
@@ -34,6 +40,9 @@ function setText(node: HTMLElement, text: string): void {
   if (node.textContent !== text) node.textContent = text;
 }
 
+/** A click this close to a link line (screen px) selects the link. */
+const LINK_HIT_TOLERANCE_PX = 6;
+
 /** The elements of one list row, rewritten in place while the numbers change. */
 interface DetectionRow {
   readonly item: HTMLLIElement;
@@ -52,6 +61,8 @@ export interface EmitterMarkerProbe {
   readonly shown: readonly EmitterMarkerSnapshot[];
   /** The link lines on the map right now. */
   readonly links: readonly LinkLineSpec[];
+  /** The inspected link drawn on top of them, or null. */
+  readonly inspectedLink: InspectedLinkSpec | null;
   /** Emitter ids of the list rows, in order. */
   readonly rowIds: readonly string[];
   readonly selectedId: string | null;
@@ -95,7 +106,7 @@ export function addDetectionFeature(context: AppContext): void {
     parent: context.scene.markers,
     camera: context.camera,
     callbacks: {
-      onSelect: (id) => state.selectEmitter(id),
+      onSelect: (id) => state.inspectEmitter(id),
       onHover: (id) => {
         hoveredMarkerId = id;
         applyHighlight();
@@ -129,11 +140,11 @@ export function addDetectionFeature(context: AppContext): void {
     note.dataset.field = 'note';
     item.append(head, detail, note);
 
-    item.addEventListener('click', () => state.selectEmitter(emitterId));
+    item.addEventListener('click', () => state.inspectEmitter(emitterId));
     item.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
-        state.selectEmitter(emitterId);
+        state.inspectEmitter(emitterId);
       }
     });
     item.addEventListener('pointerenter', () => {
@@ -171,9 +182,28 @@ export function addDetectionFeature(context: AppContext): void {
       : `${readout.title}: not detected by any sensor (shown by the ground-truth toggle)`;
   };
 
+  /** The inspected pair as a line on the map; positions and the detected flag follow the state. */
+  const renderInspectedLink = (): void => {
+    const pair = state.selectedPair;
+    layer.setInspectedLink(
+      pair === null
+        ? null
+        : {
+            sensorId: pair.sensor.id,
+            emitterId: pair.emitter.id,
+            sensorXM: pair.sensor.xM,
+            sensorYM: pair.sensor.yM,
+            emitterXM: pair.emitter.xM,
+            emitterYM: pair.emitter.yM,
+            detected: pair.detection?.detected === true,
+          },
+    );
+  };
+
   const renderSelection = (): void => {
     const selectedId = state.selectedEmitterId;
     layer.setSelected(selectedId);
+    renderInspectedLink();
     for (const [emitterId, row] of rows) {
       const selected = emitterId === selectedId;
       row.item.classList.toggle('is-selected', selected);
@@ -257,6 +287,28 @@ export function addDetectionFeature(context: AppContext): void {
     render();
   });
   state.on('emitterSelectionChanged', renderSelection);
+  state.on('selectionChanged', renderInspectedLink);
+
+  // A click on a link line selects both of its ends; the cursor says so. A click that
+  // placed a sensor is not a link click as well: the placement disarms within the same
+  // click, before this listener runs, so the disarming is remembered until the click is over.
+  let placementClick = false;
+  state.on('armedTypeChanged', () => {
+    placementClick = true;
+    queueMicrotask(() => {
+      placementClick = false;
+    });
+  });
+  context.camera.onClick((event) => {
+    if (state.armedTypeId !== null || placementClick) return;
+    const link = layer.linkAt(event.xM, event.yM, LINK_HIT_TOLERANCE_PX);
+    if (link !== null) state.inspectPair(link.sensorId, link.emitterId);
+  });
+  context.camera.onHover((event) => {
+    if (state.armedTypeId !== null) return; // the placement crosshair stays
+    const overLink = event !== null && layer.linkAt(event.xM, event.yM, LINK_HIT_TOLERANCE_PX) !== null;
+    context.camera.idleCursor = overLink ? 'pointer' : 'grab';
+  });
   // While a sensor type is armed a click places the sensor, also on top of a marker.
   state.on('armedTypeChanged', (typeId) => {
     layer.interactive = typeId === null;
@@ -267,6 +319,7 @@ export function addDetectionFeature(context: AppContext): void {
   context.addDebugProbe('emitterMarkers', (): EmitterMarkerProbe => ({
     shown: layer.shown,
     links: layer.shownLinks,
+    inspectedLink: layer.inspectedLink,
     rowIds: [...list.children].map((item) => (item instanceof HTMLElement ? (item.dataset.emitterId ?? '') : '')),
     selectedId: state.selectedEmitterId,
     highlightedId: hoveredRowId ?? hoveredMarkerId,

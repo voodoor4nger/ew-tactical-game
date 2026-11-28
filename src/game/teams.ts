@@ -52,6 +52,8 @@ export type MissionEventKind =
   | 'team-lost'
   | 'emitter-relocated'
   | 'emitter-overrun'
+  | 'enemy-fix'
+  | 'enemy-fire-missed'
   | 'jam-start'
   | 'jam-stop'
   | 'jam-effect'

@@ -129,7 +129,7 @@ describe('MissionSim', () => {
   });
 
   it('cueing: the cue arrives after its delay, the cued DF team watches and takes bearings, and a fix follows', () => {
-    const world = newWorld();
+    const world = newWorld({ enemyDf: null }); // the exposure meter
     placeDefaultTeams(world);
     world.sim.start();
     const trackId = world.tagEmitter('S1', 'E4');
@@ -229,7 +229,7 @@ describe('MissionSim', () => {
   });
 
   it('a team on high ground with line of sight to the enemy is exposed faster than one in cover', () => {
-    const world = newWorld();
+    const world = newWorld({ enemyDf: null });
     world.state.addSensor('SWEEP-W', 9435, 11025); // the highest point of the map
     world.state.addSensor('SWEEP-W', 7815, 7245); // valley floor
     world.sim.start();

@@ -26,8 +26,8 @@ interface JamWorld extends World {
 }
 
 /** S1 = DF team, S2 = search receiver, S3 = the jammer at `site`; mission started and E4 tagged. */
-function jamWorld(site: { xM: number; yM: number }, jammerKit = 'HAMMER-J', dfSite = DF_SITE): JamWorld {
-  const world = newWorld();
+function jamWorld(site: { xM: number; yM: number }, jammerKit = 'HAMMER-J', dfSite = DF_SITE, options: Parameters<typeof newWorld>[0] = {}): JamWorld {
+  const world = newWorld(options);
   world.state.addSensor('VECTOR-DF', dfSite.xM, dfSite.yM);
   world.state.addSensor('SWEEP-W', 9720, 10680);
   world.state.addSensor(jammerKit, site.xM, site.yM);
@@ -191,10 +191,10 @@ describe('effect on the target', () => {
 });
 
 describe('what jamming costs', () => {
-  it('the jammer is exposed far faster while it radiates', () => {
-    const quiet = jamWorld(GOOD_SITE);
+  it('with the exposure meter (no enemy DF network): the jammer is exposed far faster while it radiates', () => {
+    const quiet = jamWorld(GOOD_SITE, 'HAMMER-J', DF_SITE, { enemyDf: null });
     quiet.run(60);
-    const jamming = jamWorld(GOOD_SITE);
+    const jamming = jamWorld(GOOD_SITE, 'HAMMER-J', DF_SITE, { enemyDf: null });
     jamming.sim.setTask('S3', { kind: 'jam', trackId: jamming.trackId, mode: 'spot' });
     jamming.run(60);
     const extra = jamming.sim.team('S3').exposure - quiet.sim.team('S3').exposure;
@@ -204,8 +204,8 @@ describe('what jamming costs', () => {
     expect(jamming.sim.team('S1').exposure).toBeCloseTo(quiet.sim.team('S1').exposure, 9);
   });
 
-  it('jamming until the meter is full gets the jammer found and stops the jamming', () => {
-    const world = jamWorld(GOOD_SITE);
+  it('with the exposure meter: jamming until it is full gets the jammer found and stops the jamming', () => {
+    const world = jamWorld(GOOD_SITE, 'HAMMER-J', DF_SITE, { enemyDf: null });
     world.sim.setTask('S3', { kind: 'jam', trackId: world.trackId, mode: 'spot' });
     world.run(420);
     expect(world.sim.events.some((event) => event.kind === 'forced-relocation' && event.teamId === 'S3')).toBe(true);

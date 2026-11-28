@@ -7,6 +7,7 @@ import type { PlacedSensor } from '../data/types';
 import type { AppContext } from '../ui/appContext';
 import type { MissionRuntime } from './missionRuntime';
 import type { TeamTask } from './tasks';
+import { enemyDfText } from './enemyDf';
 import { teamStatusText } from './teams';
 import { formatMissionClock } from './timeControls';
 
@@ -137,7 +138,7 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
             else if (!sim.setTask(sensor.id, { kind: 'jam', trackId: track.id, mode: value === 'jam:spot' ? 'spot' : 'barrage' })) {
               cueNote.textContent = `${sensor.id} cannot transmit on ${track.freqMhz.toFixed(1)} MHz.`;
             } else {
-              cueNote.textContent = `${sensor.id} is radiating: its exposure climbs fast, and own receivers lose that frequency.`;
+              cueNote.textContent = `${sensor.id} is radiating: the enemy takes bearings on it all the time, and own receivers lose that frequency.`;
             }
           } else if (value === 'move') {
             moveArmedFor = sensor.id;
@@ -153,7 +154,10 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
         status.className = 'team-row-status';
         const meterTrack = document.createElement('div');
         meterTrack.className = 'team-meter';
-        meterTrack.title = 'Exposure: the enemy reacts when it is full';
+        meterTrack.title =
+          sim.enemyDf === null
+            ? 'Exposure: the enemy reacts when it is full'
+            : 'How tight the enemy\'s fix on this team is. Full: the enemy acts on it and fire follows. Only transmitting (cues, reports, jamming) gives the enemy bearings; moving shakes them off.';
         const meter = document.createElement('div');
         meter.className = 'team-meter-fill';
         meterTrack.append(meter);
@@ -167,7 +171,10 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
         rows.set(sensor.id, row);
       }
       const share = Math.min(1, team.exposure / sim.exposureSettings.threshold);
-      row.status.textContent = `${teamStatusText(team, timeS)} · ${taskText(team.task)} · exposure ${Math.round(100 * share)}%`;
+      // With an enemy DF network the meter shows how close the enemy's fix on the team is to being acted on.
+      const found = sim.enemyDf === null ? `exposure ${Math.round(100 * share)}%` : enemyDfText(sim.enemyDfStatus(sensor.id));
+      row.status.textContent = `${teamStatusText(team, timeS)} · ${taskText(team.task)} · ${found}`;
+      row.root.classList.toggle('is-targeted', sim.enemyDf !== null && sim.enemyDfStatus(sensor.id).strikeInS !== null && !team.lost);
       row.meter.style.width = `${100 * share}%`;
       row.meter.classList.toggle('is-high', share >= 0.7);
       row.root.classList.toggle('is-jamming', team.task.kind === 'jam' && !team.lost);

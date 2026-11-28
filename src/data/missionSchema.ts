@@ -5,6 +5,8 @@
 import type {
   EmitterOverrides,
   EmitterPathSettings,
+  EnemyDfSettings,
+  EnemyDfSite,
   ExposureSettings,
   MissionObjective,
   FlotKeyframe,
@@ -191,6 +193,55 @@ export function parseObjectives(value: unknown, emitterIds: ReadonlySet<string>,
     if (raw.description !== undefined) result.description = text(raw.description, `${itemPath}.description`);
     return result;
   });
+}
+
+const ENEMY_DF_NUMBERS = ['sigmaMinDeg', 'kDeg', 'siteBiasSigmaDeg', 'windowS', 'actionCepM', 'reactionDelayS', 'lethalRadiusM', 'jamBearingIntervalS', 'freqMinMhz', 'freqMaxMhz'] as const;
+
+/** Validates the `mission.enemyDf` block; a site's `reportsVia` must name a scenario emitter. */
+export function parseEnemyDf(value: unknown, emitterIds: ReadonlySet<string>, path = 'mission.enemyDf'): EnemyDfSettings {
+  const raw = record(value, path);
+  knownKeys(raw, ['sites', 'snrReqDb', 'noiseFigureDb', 'antennaGainDbi', 'penalty', ...ENEMY_DF_NUMBERS], path);
+  if (!Array.isArray(raw.sites) || raw.sites.length === 0) fail(`${path}.sites`, 'must be a non-empty array');
+  const seen = new Set<string>();
+  const sites = raw.sites.map((entry, index): EnemyDfSite => {
+    const itemPath = `${path}.sites[${index}]`;
+    const site = record(entry, itemPath);
+    knownKeys(site, ['id', 'xM', 'yM', 'antennaHeightM', 'reportsVia'], itemPath);
+    const id = text(site.id, `${itemPath}.id`);
+    if (seen.has(id)) fail(`${itemPath}.id`, `"${id}" is used more than once`);
+    seen.add(id);
+    const result: { -readonly [K in keyof EnemyDfSite]: EnemyDfSite[K] } = { id, ...point(site, itemPath) };
+    if (site.antennaHeightM !== undefined) {
+      const heightM = finite(site.antennaHeightM, `${itemPath}.antennaHeightM`);
+      if (!(heightM > 0)) fail(`${itemPath}.antennaHeightM`, `must be greater than 0, got ${heightM}`);
+      result.antennaHeightM = heightM;
+    }
+    if (site.reportsVia !== undefined) {
+      const reportsVia = text(site.reportsVia, `${itemPath}.reportsVia`);
+      if (!emitterIds.has(reportsVia)) fail(`${itemPath}.reportsVia`, `"${reportsVia}" is not a scenario emitter`);
+      result.reportsVia = reportsVia;
+    }
+    return result;
+  });
+  const result: { -readonly [K in keyof EnemyDfSettings]: EnemyDfSettings[K] } = { sites };
+  for (const key of ENEMY_DF_NUMBERS) {
+    if (raw[key] === undefined) continue;
+    const number = finite(raw[key], `${path}.${key}`);
+    if (!(number > 0)) fail(`${path}.${key}`, `must be greater than 0, got ${number}`);
+    result[key] = number;
+  }
+  for (const key of ['snrReqDb', 'antennaGainDbi'] as const) {
+    if (raw[key] !== undefined) result[key] = finite(raw[key], `${path}.${key}`);
+  }
+  if (raw.noiseFigureDb !== undefined) result.noiseFigureDb = nonNegative(raw.noiseFigureDb, `${path}.noiseFigureDb`);
+  if (raw.penalty !== undefined) {
+    if (raw.penalty !== 'relocate' && raw.penalty !== 'lost') fail(`${path}.penalty`, "must be 'relocate' or 'lost'");
+    result.penalty = raw.penalty;
+  }
+  if (result.freqMinMhz !== undefined && result.freqMaxMhz !== undefined && !(result.freqMaxMhz > result.freqMinMhz)) {
+    fail(`${path}.freqMaxMhz`, 'must be greater than freqMinMhz');
+  }
+  return result;
 }
 
 /** Validates `mission.relocationChance`. */

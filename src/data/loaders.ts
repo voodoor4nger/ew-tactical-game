@@ -41,6 +41,7 @@ import {
   parseBriefing,
   parseChance,
   parseEmitterOverrides,
+  parseEnemyDf,
   parseExposure,
   parseObjectives,
   parseOperation,
@@ -138,7 +139,7 @@ const VEGETATION_BAND_KEYS = [
   'aMaxDb',
 ] as const satisfies readonly (keyof VegetationBand)[];
 
-const MISSION_KEYS = ['budgetPoints', 'maxTeams', 'missionLengthS', 'setupTimeS', 'externalNoise', 'seed', 'operation', 'briefing', 'exposure', 'scoring', 'relocationChance', 'paths', 'objectives'] as const;
+const MISSION_KEYS = ['budgetPoints', 'maxTeams', 'missionLengthS', 'setupTimeS', 'externalNoise', 'seed', 'operation', 'briefing', 'exposure', 'scoring', 'relocationChance', 'paths', 'objectives', 'enemyDf'] as const;
 
 const SCENARIO_KEYS = [
   'version',
@@ -633,6 +634,7 @@ function parseMission(value: unknown, emitterIds: ReadonlySet<string>): MissionS
       : { relocationChance: parseChance(field(node, 'relocationChance'), 'mission.relocationChance') }),
     ...(field(node, 'paths') === undefined ? {} : { paths: parsePaths(field(node, 'paths'), emitterIds) }),
     ...(field(node, 'objectives') === undefined ? {} : { objectives: parseObjectives(field(node, 'objectives'), emitterIds) }),
+    ...(field(node, 'enemyDf') === undefined ? {} : { enemyDf: parseEnemyDf(field(node, 'enemyDf'), emitterIds) }),
     budgetPoints: readInteger(node, 'budgetPoints', 1),
     maxTeams: readInteger(node, 'maxTeams', 1),
     missionLengthS: readPositive(node, 'missionLengthS'),

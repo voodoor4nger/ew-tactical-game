@@ -32,8 +32,10 @@ import { traceMedianDbm } from '../spectrum/tracks';
 import { isInsideMap, mapHeightM, mapWidthM, sampleLandCover } from '../terrain/sample';
 import { LandCover } from '../data/types';
 import type { GameState } from '../ui/gameState';
+import { OWN_RADIO, enemyBearing, enemyDfRules, enemyFix, enemyThreatLevel, recentEnemyBearings, strikeHits } from './enemyDf';
+import type { EnemyDfRules, EnemyDfSettings, EnemyDfSite, EnemyDfTeamStatus } from './enemyDf';
 import { DEFAULT_EXPOSURE_SETTINGS, exposureRatePerS, jamExposureRatePerS } from './exposure';
-import { VICTIM_NOISE_FIGURE_DB, jamCreditRate, jamObjectivePoints, jamObjectives, locateEmitterIds } from './objectives';
+import { DEFAULT_LINK_SNR_DB, DEFAULT_REQUIRED_SNR_DB, VICTIM_NOISE_FIGURE_DB, jamCreditRate, jamObjectivePoints, jamObjectives, locateEmitterIds } from './objectives';
 import type { JamObjective } from './objectives';
 import { isFriendlySide, supportDeadlineS } from './operation';
 import { DEFAULT_SCORING_SETTINGS, scoreMission } from './scoring';
@@ -128,6 +130,11 @@ export interface MissionSimOptions {
   /** The store that holds the teams (placed sensors). */
   readonly state: GameState;
   readonly exposure?: ExposureSettings;
+  /**
+   * The enemy's DF network. Absent: the scenario's (`settings.enemyDf`). Null: none,
+   * teams are found by the exposure meter.
+   */
+  readonly enemyDf?: EnemyDfSettings | null;
   /** Chance that an emitter relocates after a tight fix on it (0..1). */
   readonly relocationChance?: number;
   /** Scripted movement of emitters by id (drone loiter paths). */
@@ -141,6 +148,8 @@ export class MissionSim {
   readonly settings: MissionSettings;
   readonly kit: KitCatalogue;
   readonly exposureSettings: ExposureSettings;
+  /** The enemy's DF network, or null when the exposure meter is used instead. */
+  readonly enemyDf: EnemyDfRules | null;
   readonly relocationChance: number;
 
   private readonly data: GameData;
@@ -180,6 +189,14 @@ export class MissionSim {
   private readonly jamSources = new Map<string, { stamp: string; emitter: SimEmitter }>();
   private readonly objectivesChanged = new EventEmitter<void>();
   private readonly tuningChanged = new EventEmitter<string>();
+  /** Links jammed for their own sake, not for points: the reporting links of enemy DF sites. */
+  private jamHiddenTargets: JamObjective[] = [];
+  /** The enemy's bearings on each team (as lobs: team = DF site, track = the player's team). */
+  private readonly enemyBearings = new Map<string, Lob[]>();
+  private enemyBearingSerial = 0;
+  /** Fire on its way to where the enemy believes a team is. */
+  private readonly pendingStrikes = new Map<string, { atS: number; xM: number; yM: number }>();
+  private readonly lastJamBearingS = new Map<string, number>();
   /** Where each enemy emitter was at mission start (deadlines refer to this). */
   private readonly startPositions = new Map<string, { xM: number; yM: number }>();
   private readonly teamsChanged = new EventEmitter<void>();
@@ -193,6 +210,8 @@ export class MissionSim {
     this.settings = options.settings;
     this.state = options.state;
     this.exposureSettings = options.exposure ?? options.settings.exposure ?? DEFAULT_EXPOSURE_SETTINGS;
+    const enemyDfSettings = options.enemyDf !== undefined ? options.enemyDf : (options.settings.enemyDf ?? null);
+    this.enemyDf = enemyDfSettings === null ? null : enemyDfRules(enemyDfSettings);
     this.relocationChance = options.relocationChance ?? options.settings.relocationChance ?? 0.5;
     this.paths =
       options.paths ??
@@ -210,6 +229,8 @@ export class MissionSim {
       this.sensorVersions.delete(sensor.id);
       this.linkCache.forget(sensor.id);
       this.teamStatus.delete(sensor.id);
+      this.enemyBearings.delete(sensor.id);
+      this.pendingStrikes.delete(sensor.id);
       this.teamsChanged.emit();
     });
     this.state.on('shadowingChanged', () => {
@@ -258,6 +279,26 @@ export class MissionSim {
     this.relocationCount = 0;
     this.overrun.clear();
     this.jamTargets = jamObjectives(this.settings.objectives, () => 0);
+    // The reporting links of the enemy DF sites can be jammed too, without being objectives.
+    this.jamHiddenTargets = [];
+    for (const site of this.enemyDf?.sites ?? []) {
+      const emitterId = site.reportsVia;
+      if (emitterId === undefined) continue;
+      if ([...this.jamTargets, ...this.jamHiddenTargets].some((target) => target.emitterId === emitterId)) continue;
+      this.jamHiddenTargets.push({
+        emitterId,
+        task: 'disrupt',
+        points: 0,
+        durationS: Infinity,
+        linkSnrDb: DEFAULT_LINK_SNR_DB,
+        requiredSnrDb: DEFAULT_REQUIRED_SNR_DB,
+        description: null,
+      });
+    }
+    this.enemyBearings.clear();
+    this.enemyBearingSerial = 0;
+    this.pendingStrikes.clear();
+    this.lastJamBearingS.clear();
     this.jamEffectiveS.clear();
     this.jamNow.clear();
     this.jamLogged.clear();
@@ -515,7 +556,8 @@ export class MissionSim {
     const jams = this.activeJams();
     const timeS = this.engine.timeS;
     let changed = false;
-    for (const objective of this.jamTargets) {
+    for (const objective of [...this.jamTargets, ...this.jamHiddenTargets]) {
+      const hidden = this.jamHiddenTargets.includes(objective);
       const emitter = this.emitterList.find((candidate) => candidate.id === objective.emitterId);
       let jnrDb = -Infinity;
       let coverageShare = 0;
@@ -551,7 +593,9 @@ export class MissionSim {
       if (effect !== 'none' && (logged === 'none' || (logged === 'degraded' && effect === 'disrupted'))) {
         this.jamLogged.set(objective.emitterId, effect);
         const by = jams.map((jam) => jam.teamId).join(', ');
-        this.log('jam-effect', jams[0]?.teamId ?? null, `Jamming by ${by} takes effect: a target link is ${effect}`);
+        // A hidden target is a DF site's reporting link: only cutting it matters.
+        if (!hidden) this.log('jam-effect', jams[0]?.teamId ?? null, `Jamming by ${by} takes effect: a target link is ${effect}`);
+        else if (effect === 'disrupted') this.log('jam-effect', jams[0]?.teamId ?? null, `Jamming by ${by} has cut the reporting link of an enemy DF site`);
       }
     }
     if (changed) this.objectivesChanged.emit();
@@ -717,6 +761,8 @@ export class MissionSim {
       this.teamPositions.set(teamId, { xM: sensor.xM, yM: sensor.yM });
       this.teamStatus.set(teamId, { ...status, task, moving: true });
       this.stoppedJamming(teamId, status);
+      // On the move the team is no longer where the enemy's bearings point.
+      this.enemyBearings.delete(teamId);
       this.teamsChanged.emit();
       return true;
     }
@@ -886,6 +932,10 @@ export class MissionSim {
       }
     }
 
+    // A jammer that has just come on (or gone off) takes effect before anything else this tick,
+    // so a DF site whose reporting link it cuts does not get one last bearing through.
+    if (this.jamDirty && (this.jamTargets.length > 0 || this.jamHiddenTargets.length > 0)) this.evaluateJamming();
+
     for (const sensor of this.state.sensors) {
       let status = this.team(sensor.id);
       if (status.lost) continue;
@@ -909,14 +959,24 @@ export class MissionSim {
       if (!this.losShares.has(sensor.id) || tickIndex % EXPOSURE_LOS_REFRESH_TICKS === 0) {
         this.losShares.set(sensor.id, this.enemyLosShare(sensor));
       }
-      const exposure =
-        status.exposure +
-        (exposureRatePerS(this.losShares.get(sensor.id) ?? 0, this.exposureSettings) +
-          // A jammer cannot hide: it is the strongest signal on the air.
-          (status.task.kind === 'jam' ? jamExposureRatePerS(this.exposureSettings) : 0)) *
-          dtS;
-      status = { ...status, exposure };
-      this.teamStatus.set(sensor.id, status);
+      if (this.enemyDf === null) {
+        const exposure =
+          status.exposure +
+          (exposureRatePerS(this.losShares.get(sensor.id) ?? 0, this.exposureSettings) +
+            // A jammer cannot hide: it is the strongest signal on the air.
+            (status.task.kind === 'jam' ? jamExposureRatePerS(this.exposureSettings) : 0)) *
+            dtS;
+        status = { ...status, exposure };
+        this.teamStatus.set(sensor.id, status);
+      } else if (status.task.kind === 'jam' && timeS - (this.lastJamBearingS.get(sensor.id) ?? -Infinity) >= this.enemyDf.jamBearingIntervalS) {
+        // A jammer is on the air all the time: the enemy DF sites keep taking bearings on it.
+        const jam = this.activeJams().find((candidate) => candidate.teamId === sensor.id);
+        const tx = jam === undefined ? null : this.jamStation(jam);
+        if (jam !== undefined && tx !== null) {
+          this.lastJamBearingS.set(sensor.id, timeS);
+          this.enemyObserve(sensor.id, tx, jam.centerMhz, jam.bandwidthMhz * 1e6);
+        }
+      }
 
       if (status.task.kind === 'scan') {
         let trace = this.traces.get(sensor.id);
@@ -967,7 +1027,7 @@ export class MissionSim {
         }
       }
 
-      if (status.exposure >= this.exposureSettings.threshold) {
+      if (this.enemyDf === null && status.exposure >= this.exposureSettings.threshold) {
         this.enemyReaction(sensor, status, timeS);
         teamsDirty = true;
       }
@@ -975,6 +1035,7 @@ export class MissionSim {
 
     this.processRelocations(timeS);
     if (tickIndex % 20 === 0) this.processOverrun(timeS);
+    if (this.enemyDf !== null && this.processEnemyDf(tickIndex, timeS)) teamsDirty = true;
     this.advanceJamming(tickIndex, dtS);
     if (this.engine.finished) this.end();
     // The panel shows meters and countdowns: refresh it once a second.
@@ -983,7 +1044,7 @@ export class MissionSim {
 
   /** Jamming objectives earn time while their effect holds. */
   private advanceJamming(tickIndex: number, dtS: number): void {
-    if (this.jamTargets.length === 0) return;
+    if (this.jamTargets.length === 0 && this.jamHiddenTargets.length === 0) return;
     if (this.jamDirty || tickIndex % JAM_EVAL_TICKS === 0) this.evaluateJamming();
     let earned = false;
     for (const objective of this.jamTargets) {
@@ -1014,12 +1075,146 @@ export class MissionSim {
 
   private transmit(teamId: string): void {
     const status = this.team(teamId);
-    this.teamStatus.set(teamId, { ...status, exposure: status.exposure + this.exposureSettings.transmitJump });
+    const sensor = this.state.getSensor(teamId);
+    if (this.enemyDf !== null) {
+      // A cue or a report is a short burst on the team's radio: every enemy DF site in reach takes a bearing.
+      if (sensor !== undefined) {
+        this.enemyObserve(
+          teamId,
+          {
+            xM: sensor.xM,
+            yM: sensor.yM,
+            antennaHeightM: OWN_RADIO.antennaHeightM,
+            antenna: { kind: 'omni', gainDbi: OWN_RADIO.antennaGainDbi },
+            txPowerDbm: OWN_RADIO.txPowerDbm,
+          },
+          OWN_RADIO.freqMhz,
+          OWN_RADIO.bandwidthHz,
+        );
+      }
+    } else {
+      this.teamStatus.set(teamId, { ...status, exposure: status.exposure + this.exposureSettings.transmitJump });
+    }
     this.teamsChanged.emit();
   }
 
+  // --- enemy direction finding --------------------------------------------------------
+
+  /** True while an enemy DF site works and its bearings reach the enemy's fusion: not overrun, reporting link up. */
+  enemySiteActive(site: EnemyDfSite): boolean {
+    const operation = this.settings.operation;
+    if (operation !== undefined && isFriendlySide(operation, this.engine.timeS, site.xM, site.yM)) return false;
+    if (site.reportsVia !== undefined) {
+      if (this.overrun.has(site.reportsVia)) return false;
+      if (this.jamNow.get(site.reportsVia)?.effect === 'disrupted') return false;
+    }
+    return true;
+  }
+
+  /** Every active enemy DF site that hears a transmission takes a bearing on the transmitting team. */
+  private enemyObserve(teamId: string, tx: Station, freqMhz: number, bandwidthHz: number): void {
+    const rules = this.enemyDf;
+    if (rules === null || freqMhz < rules.freqMinMhz || freqMhz > rules.freqMaxMhz) return;
+    const timeS = this.engine.timeS;
+    const bearings = recentEnemyBearings(this.enemyBearings.get(teamId) ?? [], timeS, rules.windowS);
+    for (const site of rules.sites) {
+      if (!this.enemySiteActive(site)) continue;
+      const rx: Station = {
+        xM: site.xM,
+        yM: site.yM,
+        antennaHeightM: site.antennaHeightM,
+        antenna: { kind: 'omni', gainDbi: rules.antennaGainDbi },
+        noiseFigureDb: rules.noiseFigureDb,
+        snrReqDb: rules.snrReqDb,
+      };
+      const link = computeLink(tx, rx, freqMhz, this.terrain, this.linkOptions(bandwidthHz));
+      this.enemyBearingSerial += 1;
+      const bearing = enemyBearing(
+        {
+          missionSeed: this.seed,
+          siteId: site.id,
+          siteXM: site.xM,
+          siteYM: site.yM,
+          teamId,
+          trueBearingDeg: bearingDeg(site.xM, site.yM, tx.xM, tx.yM),
+          snrDb: link.snrDb,
+          losClear: link.losClear,
+          timeS,
+          serial: this.enemyBearingSerial,
+        },
+        rules,
+      );
+      if (bearing !== null) bearings.push({ id: `X${this.enemyBearingSerial}`, ...bearing });
+    }
+    this.enemyBearings.set(teamId, bearings);
+    // A fix tight enough to act on: fire is on its way to where the enemy believes the team is.
+    if (this.pendingStrikes.has(teamId)) return;
+    const fix = enemyFix(bearings, timeS, rules.windowS, rules.siteBiasSigmaDeg);
+    if (fix !== null && fix.cep50M <= rules.actionCepM) {
+      this.pendingStrikes.set(teamId, { atS: timeS + rules.reactionDelayS, xM: fix.xM, yM: fix.yM });
+      this.log('enemy-fix', teamId, `The enemy has a fix on ${teamId}: expect fire in about ${Math.round(rules.reactionDelayS / 60)} min`);
+    }
+  }
+
+  /** Lands the fire that is due and refreshes the teams' threat levels. Returns true when a team's state changed. */
+  private processEnemyDf(tickIndex: number, timeS: number): boolean {
+    const rules = this.enemyDf;
+    if (rules === null) return false;
+    let changed = false;
+    for (const [teamId, strike] of [...this.pendingStrikes]) {
+      if (timeS < strike.atS) continue;
+      this.pendingStrikes.delete(teamId);
+      this.enemyBearings.delete(teamId);
+      const sensor = this.state.getSensor(teamId);
+      const status = this.teamStatus.get(teamId);
+      if (sensor === undefined || status === undefined || status.lost) continue;
+      const position = this.teamPositions.get(teamId) ?? { xM: sensor.xM, yM: sensor.yM };
+      const at = status.moving ? position : { xM: sensor.xM, yM: sensor.yM };
+      const missM = Math.hypot(strike.xM - at.xM, strike.yM - at.yM);
+      if (strikeHits(strike.xM, strike.yM, at.xM, at.yM, rules.lethalRadiusM)) {
+        this.enemyReaction(sensor, status, timeS);
+      } else {
+        this.log('enemy-fire-missed', teamId, `Enemy fire aimed at ${teamId} landed ${Math.round(missM / 10) * 10} m away`);
+      }
+      changed = true;
+    }
+    // The team panel's meter shows how close the enemy is to acting: once a second is enough.
+    if (changed || tickIndex % 20 === 0) {
+      for (const sensor of this.state.sensors) {
+        const status = this.teamStatus.get(sensor.id);
+        if (status === undefined) continue;
+        const exposure = this.enemyDfStatus(sensor.id).level * this.exposureSettings.threshold;
+        if (exposure !== status.exposure) this.teamStatus.set(sensor.id, { ...status, exposure });
+      }
+    }
+    return changed;
+  }
+
+  /** What the enemy knows about a team right now. */
+  enemyDfStatus(teamId: string): EnemyDfTeamStatus {
+    const rules = this.enemyDf;
+    if (rules === null) return { sitesWithBearings: 0, bearingCount: 0, fixCepM: null, strikeInS: null, level: 0 };
+    const timeS = this.engine.timeS;
+    const bearings = recentEnemyBearings(this.enemyBearings.get(teamId) ?? [], timeS, rules.windowS);
+    const sitesWithBearings = new Set(bearings.map((bearing) => bearing.teamId)).size;
+    const fix = enemyFix(bearings, timeS, rules.windowS, rules.siteBiasSigmaDeg);
+    const strike = this.pendingStrikes.get(teamId);
+    return {
+      sitesWithBearings,
+      bearingCount: bearings.length,
+      fixCepM: fix?.cep50M ?? null,
+      strikeInS: strike === undefined ? null : Math.max(0, strike.atS - timeS),
+      level: strike !== undefined ? 1 : enemyThreatLevel(sitesWithBearings, fix, rules.actionCepM),
+    };
+  }
+
+  /** The enemy's bearings on a team inside its window (ground truth: for the debrief and tests). */
+  enemyBearingsOn(teamId: string): readonly Lob[] {
+    return this.enemyDf === null ? [] : recentEnemyBearings(this.enemyBearings.get(teamId) ?? [], this.engine.timeS, this.enemyDf.windowS);
+  }
+
   private enemyReaction(sensor: Readonly<PlacedSensor>, status: TeamStatus, timeS: number): void {
-    if (this.exposureSettings.penalty === 'lost') {
+    if ((this.enemyDf?.penalty ?? this.exposureSettings.penalty) === 'lost') {
       this.stoppedJamming(sensor.id, status);
       this.teamStatus.set(sensor.id, { ...status, lost: true, task: IDLE_TASK });
       this.log('team-lost', sensor.id, `${sensor.id} was found by the enemy and is lost`);
@@ -1034,6 +1229,7 @@ export class MissionSim {
     }
     this.teamPositions.set(sensor.id, { xM: sensor.xM, yM: sensor.yM });
     this.stoppedJamming(sensor.id, status);
+    this.enemyBearings.delete(sensor.id);
     this.teamStatus.set(sensor.id, {
       ...status,
       exposure: this.exposureSettings.afterRelocation,

@@ -16,6 +16,8 @@ describe('ScenarioDraft', () => {
       'locate E1', 'locate E2', 'locate E3', 'locate E5',
     ]);
     expect(mission.paths).toEqual([]);
+    // The DF site that reported over E4 stays, without that link; the others keep theirs.
+    expect(mission.enemyDf!.sites.map((site) => `${site.id}:${site.reportsVia ?? '-'}`)).toEqual(['DF1:E2', 'DF2:-', 'DF3:E5']);
     // The edited scenario still saves and loads.
     const reloaded = parseScenarioBundle(serializeScenarioBundle(edited.bundle), DATA);
     expect(reloaded.scenario.mission!.objectives).toEqual(mission.objectives);

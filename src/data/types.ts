@@ -483,6 +483,43 @@ export interface ExposureSettings {
   readonly jamRatePerMin?: number;
 }
 
+/** An enemy direction-finding site. */
+export interface EnemyDfSite {
+  readonly id: string;
+  readonly xM: number;
+  readonly yM: number;
+  /** Antenna height above ground (m). Absent: 10. */
+  readonly antennaHeightM?: number;
+  /**
+   * `ScenarioEmitter.id` of the link the site reports over. While that link is
+   * disrupted by jamming, or once its station is overrun, the site's bearings reach nobody.
+   */
+  readonly reportsVia?: string;
+}
+
+/**
+ * The enemy's DF network (see src/game/enemyDf.ts). With this block the enemy finds
+ * the player's teams by their transmissions; without it the exposure meter applies.
+ * Everything but `sites` is optional and has a built-in default.
+ */
+export interface EnemyDfSettings {
+  readonly sites: readonly EnemyDfSite[];
+  readonly sigmaMinDeg?: number;
+  readonly kDeg?: number;
+  readonly snrReqDb?: number;
+  readonly siteBiasSigmaDeg?: number;
+  readonly freqMinMhz?: number;
+  readonly freqMaxMhz?: number;
+  readonly noiseFigureDb?: number;
+  readonly antennaGainDbi?: number;
+  readonly windowS?: number;
+  readonly actionCepM?: number;
+  readonly reactionDelayS?: number;
+  readonly lethalRadiusM?: number;
+  readonly jamBearingIntervalS?: number;
+  readonly penalty?: 'relocate' | 'lost';
+}
+
 /** What the brief asks for on one enemy emitter. */
 export type ObjectiveTask = 'locate' | 'degrade' | 'disrupt';
 
@@ -558,6 +595,8 @@ export interface MissionSettings {
    * Absent: every enemy emitter is to be located and nothing is to be jammed.
    */
   readonly objectives?: readonly MissionObjective[];
+  /** The enemy's direction finders. Absent: teams are found by the exposure meter instead. */
+  readonly enemyDf?: EnemyDfSettings;
 }
 
 export interface Scenario {

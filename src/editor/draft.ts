@@ -56,6 +56,19 @@ export class ScenarioDraft {
             ...current,
             ...(current.objectives === undefined ? {} : { objectives: current.objectives.filter((objective) => ids.has(objective.emitterId)) }),
             ...(current.paths === undefined ? {} : { paths: current.paths.filter((path) => ids.has(path.emitterId)) }),
+            // An enemy DF site whose reporting link is gone simply reports by other means.
+            ...(current.enemyDf === undefined
+              ? {}
+              : {
+                  enemyDf: {
+                    ...current.enemyDf,
+                    sites: current.enemyDf.sites.map((site) => {
+                      if (site.reportsVia === undefined || ids.has(site.reportsVia)) return site;
+                      const { reportsVia: _gone, ...rest } = site;
+                      return rest;
+                    }),
+                  },
+                }),
           };
     this.currentScenario = validateGameData({
       threats: this.catalogue.threats,

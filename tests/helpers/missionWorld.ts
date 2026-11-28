@@ -6,7 +6,7 @@ import sensorsJson from '../../public/data/sensors.json';
 import threatsJson from '../../public/data/threats.json';
 import vegetationJson from '../../public/data/vegetation.json';
 import { validateGameData } from '../../src/data/loaders';
-import type { GameData, Terrain } from '../../src/data/types';
+import type { EnemyDfSettings, GameData, Terrain } from '../../src/data/types';
 import type { ExposureSettings } from '../../src/game/exposure';
 import { kitSensorType, validateKit } from '../../src/game/kit';
 import { MissionSim } from '../../src/game/missionSim';
@@ -39,7 +39,9 @@ export interface World {
   tagEmitter(teamId: string, emitterId: string): string;
 }
 
-export function newWorld(options: { exposure?: ExposureSettings; relocationChance?: number; budget?: number } = {}): World {
+export function newWorld(
+  options: { exposure?: ExposureSettings; relocationChance?: number; budget?: number; enemyDf?: EnemyDfSettings | null } = {},
+): World {
   const terrain = defaultTerrain();
   const state = new GameState({
     sensorTypes: DATA.sensors,
@@ -63,6 +65,8 @@ export function newWorld(options: { exposure?: ExposureSettings; relocationChanc
       settings: DATA.scenario.mission!,
       state,
       exposure: options.exposure,
+      // Tests that set exposure rules, or ask for it, play with the exposure meter instead of enemy DF.
+      ...(options.exposure !== undefined || options.enemyDf === null ? { enemyDf: null } : options.enemyDf !== undefined ? { enemyDf: options.enemyDf } : {}),
       relocationChance: options.relocationChance,
     },
     terrain,

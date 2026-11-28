@@ -7,7 +7,7 @@
     "setupTimeS": 180,
     "externalNoise": "rural",
     "seed": null,
-    "briefing": "2nd Battalion attacks north across the river to seize OBJ FALCON on the far ridge. Your EW teams support the attack from the friendly side of the FLOT: find the enemy's command nets, datalinks and drone control link, fix them, and report each fix before the lead companies close on it. Then take away what the defence of the objective depends on: disrupt the command post datalink in front of OBJ FALCON and degrade the drone's control link. Stay hidden: every cue and report you transmit, and every minute on exposed high ground, helps the enemy find you.",
+    "briefing": "2nd Battalion attacks north across the river to seize OBJ FALCON on the far ridge. Your EW teams support the attack from the friendly side of the FLOT: find the enemy's command nets, datalinks and drone control link, fix them, and report each fix before the lead companies close on it. Then take away what the defence of the objective depends on: disrupt the command post datalink in front of OBJ FALCON and degrade the drone's control link. The enemy has direction finders of its own on the high ground: a team that only listens cannot be found, but every cue and report gives them a bearing on the sender, and a jammer gives them one every few seconds. When their fix is tight, fire follows.",
     "relocationChance": 0.5,
     "exposure": {
       "baseRatePerMin": 0.01,
@@ -25,6 +25,13 @@
       "misidentificationPenalty": 10,
       "lostTeamPenalty": 20,
       "forcedRelocationPenalty": 5
+    },
+    "enemyDf": {
+      "sites": [
+        { "id": "DF1", "xM": 10800, "yM": 3000, "reportsVia": "E2" },
+        { "id": "DF2", "xM": 5400, "yM": 4200, "reportsVia": "E4" },
+        { "id": "DF3", "xM": 1800, "yM": 6000, "reportsVia": "E5" }
+      ]
     },
     "objectives": [
       { "emitterId": "E1", "task": "locate" },

@@ -196,6 +196,22 @@ export function addMissionScreens(context: AppContext, runtime: MissionRuntime, 
       section.append(list);
       body.append(section);
     }
+    const enemyDf = runtime.sim.enemyDf;
+    if (enemyDf !== null) {
+      const section = make('section', 'modal-section');
+      section.id = 'brief-enemy-df';
+      section.append(make('h3', 'modal-subtitle', 'Enemy direction finding'));
+      const list = make('ul', 'modal-list');
+      list.append(
+        make('li', '', `The enemy has ${enemyDf.sites.length} direction-finding sites on its side of the FLOT. A team that only listens gives them nothing.`),
+        make('li', '', `Every cue and every fix report is a short transmission: each site that hears it takes a bearing on the sender. A jammer gives them a bearing every ${enemyDf.jamBearingIntervalS} seconds.`),
+        make('li', '', `When their fix on a team is tighter than about ${enemyDf.actionCepM} m they act on it: fire arrives ${Math.round(enemyDf.reactionDelayS / 60)} minutes later, and hits a team still within ${enemyDf.lethalRadiusM} m of where they think it is.`),
+        make('li', '', 'The Teams panel shows what the enemy has on each team. Moving shakes the bearings off; terrain between a team and the DF sites keeps it from being heard at all.'),
+        make('li', '', 'Each DF site reports over one of the datalinks. While that link is disrupted by your jamming, or once its station is overrun, the site is out of the picture.'),
+      );
+      section.append(list);
+      body.append(section);
+    }
     const kitSection = make('section', 'modal-section');
     kitSection.append(
       make('h3', 'modal-subtitle', 'Your force'),

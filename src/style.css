@@ -1364,6 +1364,10 @@ body {
 .team-meter-fill { height: 100%; background: var(--color-accent); }
 .team-meter-fill.is-high { background: var(--color-danger); }
 .team-row.is-jamming { border-color: var(--color-warning); }
+.team-row.is-targeted { border-color: var(--color-danger); }
+.team-row.is-targeted .team-row-status { color: var(--color-danger); }
+.event-enemy-fix { color: var(--color-danger); }
+.event-enemy-fire-missed { color: var(--color-warning); }
 .objective-list { display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: var(--space-2); }
 .objective-row { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-border); background: var(--color-panel-raised); font-size: 11px; }
 .objective-row.is-done { border-color: var(--color-accent); }

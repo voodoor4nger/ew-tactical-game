@@ -434,7 +434,12 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
   bearingButton.addEventListener('click', () => {
     const track = runtime.state.selectedTrack;
     if (sensor === null || track === null) return;
+    const centerBeforeMhz = runtime.getTuning(sensor.id)?.centerMhz ?? null;
     const outcome = runtime.takeBearing(sensor.id, track.id);
+    const centerAfterMhz = runtime.getTuning(sensor.id)?.centerMhz ?? null;
+    // The DF set was parked on the part of the band where the hopper has most channels.
+    const parked =
+      centerAfterMhz !== null && centerAfterMhz !== centerBeforeMhz ? ` DF set parked on ${centerAfterMhz.toFixed(2)} MHz, where the net is densest.` : '';
     if (outcome.ok) {
       bearingNote.textContent =
         `${outcome.lob.id}: ${outcome.lob.bearingDeg.toFixed(1)}° ±${outcome.lob.sigmaDeg.toFixed(1)}° on ${track.id} (SNR ${outcome.lob.snrDb.toFixed(0)} dB${outcome.lob.quality === 'degraded' ? ', degraded path' : ''})`;
@@ -442,7 +447,12 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
       bearingNote.textContent =
         outcome.reason === 'no-track' ? 'Select a track first' : outcome.reason === 'not-ready' ? 'Receiver not ready (moving or setting up)' : BEARING_FAILURE_TEXT[outcome.reason] +
           (outcome.snrDb !== null ? ` (SNR ${outcome.snrDb.toFixed(0)} dB)` : '');
+      // A hopping voice net is silent most of the time: by hand you have to hit a burst.
+      if (outcome.reason === 'no-signal' && track.hopping) {
+        bearingNote.textContent = 'The net is silent right now. Press again during a burst, or give this team the task "Watch selected track": it takes the bearing when the next burst comes.';
+      }
     }
+    bearingNote.textContent += parked;
   });
   runtime.state.on('trackSelectionChanged', () => {
     dirty = true;

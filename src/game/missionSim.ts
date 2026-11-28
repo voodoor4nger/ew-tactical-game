@@ -8,7 +8,7 @@
  */
 import { sensorStation } from '../data/stations';
 import type { Emitter, GameData, LinkResult, MissionSettings, PlacedSensor, Station, Terrain } from '../data/types';
-import { takeBearing } from '../df/bearing';
+import { densestHopWindowCenterMhz, takeBearing } from '../df/bearing';
 import type { BearingFailure, Lob } from '../df/bearing';
 import { fixFromLobs } from '../df/fix';
 import type { Fix } from '../df/fix';
@@ -179,6 +179,7 @@ export class MissionSim {
   private readonly jamAtSensor = new Map<string, { stamp: string; prDbm: number }>();
   private readonly jamSources = new Map<string, { stamp: string; emitter: SimEmitter }>();
   private readonly objectivesChanged = new EventEmitter<void>();
+  private readonly tuningChanged = new EventEmitter<string>();
   /** Where each enemy emitter was at mission start (deadlines refer to this). */
   private readonly startPositions = new Map<string, { xM: number; yM: number }>();
   private readonly teamsChanged = new EventEmitter<void>();
@@ -766,6 +767,9 @@ export class MissionSim {
       // The track was tagged on noise: there is nothing to take a bearing on.
       return { ok: false, reason: kitReceiver.df.kind === 'none' ? 'no-df' : 'no-signal', snrDb: null };
     }
+    // On a hopper the DF set is parked where it catches the most channels: a team on its
+    // own does that itself; for the operator it is done when the receiver catches none.
+    if (emitter.hopSet !== null && kitReceiver.df.kind !== 'none') this.parkOnHopper(sensor, emitter, byTeamItself);
     const tuning = this.tunings.get(sensorId);
     const position = emitterPositionAt(emitter, this.engine.timeS);
     const trueBearingDeg = bearingDeg(sensor.xM, sensor.yM, position.xM, position.yM);
@@ -798,6 +802,39 @@ export class MissionSim {
     });
     if (!outcome.ok) return outcome;
     return { ok: true, lob: this.mission.addLob(outcome.lob) };
+  }
+
+  /**
+   * Tunes a team's receiver to the densest part of a hopper's channel set. With
+   * `always` false the tuning is left alone as long as it catches at least one channel.
+   * Returns the centre frequency parked on, or null when nothing changed.
+   */
+  private parkOnHopper(sensor: Readonly<PlacedSensor>, emitter: SimEmitter, always: boolean): number | null {
+    if (emitter.hopSet === null) return null;
+    const receiver = this.receiverFor(sensor);
+    const channelMhz = emitter.bandwidthHz / 1e6;
+    const current = this.tunings.get(sensor.id);
+    if (!always && current !== undefined) {
+      const reach = receiver.ibwMhz / 2 - channelMhz / 2;
+      const channels = emitter.hopSet.channelsMhz;
+      for (let i = 0; i < channels.length; i += 1) if (Math.abs(channels[i] - current.centerMhz) <= reach + 1e-9) return null;
+    }
+    const centerMhz = densestHopWindowCenterMhz(emitter.hopSet.channelsMhz, channelMhz, receiver.ibwMhz, receiver.freqMinMhz, receiver.freqMaxMhz);
+    if (centerMhz === null || (current !== undefined && Math.abs(current.centerMhz - centerMhz) < 1e-6)) return null;
+    this.setTuning(sensor.id, clampTuning(receiver, {
+      centerMhz,
+      spanMhz: receiver.ibwMhz,
+      rbwHz: current?.rbwHz ?? TASK_RBW_HZ,
+      sweepStartMs: this.engine.timeMs,
+      sweepRateFactor: 1,
+    }));
+    this.tuningChanged.emit(sensor.id);
+    return centerMhz;
+  }
+
+  /** Fires when the simulation itself retunes a team's receiver (parking a DF set on a hopper). */
+  onTuningChanged(listener: (teamId: string) => void): Unsubscribe {
+    return this.tuningChanged.on(listener);
   }
 
   /**

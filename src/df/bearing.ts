@@ -106,6 +106,48 @@ export function dfOnAirFraction(emitter: SimEmitter, centerMhz: number, ibwMhz: 
   return onS / windowS;
 }
 
+/**
+ * A DF set gates on the signal: it measures only while energy is present, so a
+ * short burst or a hopper is not diluted by the empty rest of the window. The
+ * signal itself must reach the kit's required SNR; the energy gathered in the
+ * window may then be this much lower (dB) before the bearing is too poor to give.
+ */
+export const DF_GATING_MARGIN_DB = 12;
+
+/**
+ * Centre frequency (MHz) at which a receiver of instantaneous bandwidth `ibwMhz`
+ * catches the most channels of a hop set: where a DF operator parks on a hopper.
+ * The window stays inside [minMhz, maxMhz] (the receiver's range). Of equally good
+ * windows the lowest is taken. Null when the range holds no channel.
+ */
+export function densestHopWindowCenterMhz(
+  channelsMhz: ArrayLike<number>,
+  channelBandwidthMhz: number,
+  ibwMhz: number,
+  minMhz: number,
+  maxMhz: number,
+): number | null {
+  const half = ibwMhz / 2;
+  const reach = half - channelBandwidthMhz / 2;
+  if (!(reach >= 0)) return null;
+  let bestCount = 0;
+  let bestCenter: number | null = null;
+  // The best window can always be slid until a channel sits at its lower edge.
+  for (let first = 0; first < channelsMhz.length; first += 1) {
+    const lowest = channelsMhz[first];
+    const center = Math.min(Math.max(lowest + reach, minMhz + half), Math.max(minMhz + half, maxMhz - half));
+    let count = 0;
+    for (let i = 0; i < channelsMhz.length; i += 1) {
+      if (Math.abs(channelsMhz[i] - center) <= reach + 1e-9) count += 1;
+    }
+    if (count > bestCount) {
+      bestCount = count;
+      bestCenter = center;
+    }
+  }
+  return bestCenter;
+}
+
 export type BearingFailure = 'no-df' | 'not-tuned' | 'no-signal' | 'insufficient-signal';
 
 export const BEARING_FAILURE_TEXT: Readonly<Record<BearingFailure, string>> = {
@@ -153,10 +195,12 @@ function wrapDeg(angleDeg: number): number {
  * Tries to take a bearing.
  *
  * The signal must be inside the receiver's IBW and on the air during the
- * integration window. The effective SNR is the link SNR reduced by the share of
- * the window the signal was actually received (a short burst or a hopper that
- * mostly lands outside the IBW delivers less energy); below the kit's required
- * SNR there is no bearing.
+ * integration window, and its SNR while it is there must reach the kit's required
+ * SNR (the DF set gates on the signal). The accuracy then follows the energy
+ * gathered: the link SNR reduced by the share of the window the signal was actually
+ * received, so a short burst, or a hopper that mostly lands outside the IBW, gives
+ * a coarser bearing. More than DF_GATING_MARGIN_DB below the required SNR that
+ * energy gives no bearing.
  *
  * Instantaneous DF measures the true bearing; manual DF records the antenna
  * azimuth the operator has chosen. Both then get the site bias of the pair and a
@@ -175,7 +219,9 @@ export function takeBearing(request: BearingRequest): BearingOutcome {
     return { ok: false, reason: everInside ? 'no-signal' : 'not-tuned', snrDb: null };
   }
   const snrDb = request.linkSnrDb + 10 * Math.log10(Math.min(1, fraction));
-  if (snrDb < request.snrReqDb) return { ok: false, reason: 'insufficient-signal', snrDb };
+  if (request.linkSnrDb < request.snrReqDb || snrDb < request.snrReqDb - DF_GATING_MARGIN_DB) {
+    return { ok: false, reason: 'insufficient-signal', snrDb };
+  }
 
   const sigmaDeg = bearingSigmaDeg(snrDb, request.df);
   const biasDeg = siteBiasDeg(request.missionSeed, request.teamId, request.emitter.id, request.losClear);

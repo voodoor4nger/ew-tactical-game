@@ -12,7 +12,7 @@
       "hopping": true,
       "behavior": "Bursty push-to-talk: transmissions of a few seconds with silences of up to two minutes. Hops across a fixed set of channels spread over the whole band.",
       "equipment": "Man-portable set, about 5 W, whip antenna at head height. Carried with dismounted infantry, so expect it in woods and behind crests.",
-      "howToFind": "Look for scattered short dots across the VHF waterfall while a burst lasts. Tag it as a hopper over the band. A bearing needs a DF set tuned so that part of the hop set falls inside its bandwidth.",
+      "howToFind": "Look for scattered short dots across the VHF waterfall while a burst lasts. Tag it as a hopper over the band. Bursts are short, so do not chase them by hand: select the track and give a DF team the Watch task. It parks on the part of the band where the net has most channels and takes a bearing on every burst. Expect coarser bearings than on a steady signal.",
       "priority": 20
     },
     {

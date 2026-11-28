@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DF_GATING_MARGIN_DB,
   DF_INTEGRATION_S,
   bearingSigmaDeg,
+  densestHopWindowCenterMhz,
   dfOnAirFraction,
   siteBiasDeg,
   takeBearing,
@@ -75,11 +77,48 @@ describe('bearing error model', () => {
     expect(takeBearing(request({ centerMhz: 360 }))).toMatchObject({ ok: false, reason: 'not-tuned' });
     const silent = emitter({ schedule: new Float64Array([0, 50]) });
     expect(takeBearing(request({ emitter: silent }))).toMatchObject({ ok: false, reason: 'no-signal' });
+  });
+
+  it('gates on the signal: a short burst gives a coarser bearing, not none', () => {
     // on the air for only a tenth of the window: 10 dB less energy
     const burst = emitter({ schedule: new Float64Array([99.95, 200]) });
     expect(dfOnAirFraction(burst, 350, 5, 100)).toBeCloseTo(0.05 / DF_INTEGRATION_S, 9);
-    expect(takeBearing(request({ emitter: burst, linkSnrDb: 17 }))).toMatchObject({ ok: false, reason: 'insufficient-signal' });
-    expect(takeBearing(request({ emitter: burst, linkSnrDb: 19 })).ok).toBe(true);
+    const full = takeBearing(request({ linkSnrDb: 17 }));
+    const short = takeBearing(request({ emitter: burst, linkSnrDb: 17 }));
+    if (!full.ok || !short.ok) throw new Error('expected two bearings');
+    expect(short.lob.snrDb).toBeCloseTo(7, 9); // the energy SNR: 17 dB less 10 dB
+    expect(full.lob.snrDb).toBeCloseTo(17, 9);
+    expect(short.lob.sigmaDeg).toBeCloseTo(30 / Math.sqrt(10 ** 0.7), 9);
+    expect(short.lob.sigmaDeg).toBeGreaterThan(full.lob.sigmaDeg);
+    // The signal itself must still reach the kit's required SNR while it is there ...
+    expect(takeBearing(request({ emitter: burst, linkSnrDb: 7.9 }))).toMatchObject({ ok: false, reason: 'insufficient-signal' });
+    // ... and the energy may not fall more than the gating margin below it.
+    expect(DF_GATING_MARGIN_DB).toBe(12);
+    const blip = emitter({ schedule: new Float64Array([99.995, 200]) }); // 5 ms of the 500 ms window: -20 dB
+    expect(takeBearing(request({ emitter: blip, linkSnrDb: 15.9 }))).toMatchObject({ ok: false, reason: 'insufficient-signal' });
+    expect(takeBearing(request({ emitter: blip, linkSnrDb: 16.1 })).ok).toBe(true);
+  });
+
+  it('finds the window that catches the most channels of a hop set', () => {
+    const channels = [30, 31, 50, 50.5, 51, 51.5, 52, 80];
+    // A 5 MHz window with 25 kHz channels reaches 2.4875 MHz either side of its centre.
+    const center = densestHopWindowCenterMhz(channels, 0.025, 5, 20, 1500)!;
+    expect(channels.filter((channel) => Math.abs(channel - center) <= 2.4875 + 1e-9)).toEqual([50, 50.5, 51, 51.5, 52]);
+    expect(center).toBeCloseTo(50 + 2.4875, 9);
+    // The window stays inside the receiver's range.
+    expect(densestHopWindowCenterMhz([30, 31], 0.025, 5, 29, 1500)).toBeCloseTo(32.4875, 9);
+    expect(densestHopWindowCenterMhz([30, 31], 0.025, 5, 20, 31.5)).toBeCloseTo(29, 9);
+    expect(densestHopWindowCenterMhz([], 0.025, 5, 20, 1500)).toBeNull();
+    expect(densestHopWindowCenterMhz([200], 0.025, 5, 20, 100)).toBeNull(); // out of the receiver's range
+    expect(densestHopWindowCenterMhz([50], 10, 5, 20, 1500)).toBeNull(); // a channel wider than the window
+    // On a real hop set it never does worse than parking mid-band.
+    for (let seed = 1; seed <= 20; seed += 1) {
+      const hopSet = buildHopSet(seed, 30, 88, 50, 0.025, 10);
+      const count = (at: number): number => Array.from(hopSet.channelsMhz).filter((channel) => Math.abs(channel - at) <= 2.4875 + 1e-9).length;
+      const best = densestHopWindowCenterMhz(hopSet.channelsMhz, 0.025, 5, 20, 1500)!;
+      expect(count(best)).toBeGreaterThanOrEqual(count(59));
+      expect(count(best)).toBeGreaterThanOrEqual(5);
+    }
   });
 
   it('measures the true bearing plus bias and noise; a manual set records the antenna azimuth', () => {

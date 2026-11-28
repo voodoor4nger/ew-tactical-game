@@ -14,6 +14,7 @@ import {
   trackBinRange,
   trackFromTag,
   truthEmitterAt,
+  truthHopperIn,
 } from '../src/spectrum/tracks';
 import type { TagRequest } from '../src/spectrum/tracks';
 
@@ -106,6 +107,34 @@ describe('tagging a signal', () => {
     expect(emitterOccupies(hopper, channelMhz, 0.01)).toBe(true);
     expect(emitterOccupies(hopper, 29, 0.01)).toBe(false);
     expect(truthEmitterAt([{ emitter: hopper, prDbm: -70 }], channelMhz, 0.05, 100)).toBe('HOP');
+  });
+
+  it('a hopper tag belongs to the net seen in the band, wherever the marker is', () => {
+    const near = emitter({ id: 'NEAR', hopSet: buildHopSet(3, 30, 88, 50, 0.025, 10), schedule: new Float64Array([80, 86]) });
+    const far = emitter({ id: 'FAR', hopSet: buildHopSet(8, 30, 88, 50, 0.025, 10), schedule: new Float64Array([90, 95]) });
+    const steady = emitter({ id: 'STEADY', freqMhz: 56.875 });
+    const sources = [
+      { emitter: steady, prDbm: -20 },
+      { emitter: near, prDbm: -60 },
+      { emitter: far, prDbm: -90 },
+    ];
+    // Both nets were up within the 30 s the waterfall shows: the stronger one, never the steady carrier.
+    expect(truthHopperIn(sources, 30, 88, 100)).toBe('NEAR');
+    // 30 s after the stronger net fell silent only the other is left; later, none.
+    expect(truthHopperIn(sources, 30, 88, 117)).toBe('FAR');
+    expect(truthHopperIn(sources, 30, 88, 126)).toBeNull();
+    expect(truthHopperIn(sources, 30, 88, 70)).toBeNull(); // before either transmitted
+    // A marker on one of the weaker net's own channels picks that net.
+    const onlyFar = Array.from(far.hopSet!.channelsMhz).find((channel) => !emitterOccupies(near, channel, 0.03))!;
+    expect(truthHopperIn(sources, 30, 88, 100, { freqMhz: onlyFar, toleranceMhz: 0.03 })).toBe('FAR');
+    expect(truthHopperIn(sources, 30, 88, 100, { freqMhz: 29, toleranceMhz: 0.03 })).toBe('NEAR');
+    // A band that holds none of a net's channels is not that net.
+    expect(truthHopperIn(sources, 100, 105, 100)).toBeNull();
+    // trackFromTag uses it for hopper tags only.
+    const trace = new Float32Array(SPECTRUM_BIN_COUNT).fill(-120);
+    const tagged = (hopping: boolean) => trackFromTag({ trace, tuning: TUNING, markerBin: 5, hopping, timeS: 100, sensorId: 'S1', sources: sources.slice(1) }, 'T1');
+    expect(tagged(true).truthEmitterId).toBe('NEAR');
+    expect(tagged(false).truthEmitterId).toBeNull(); // a plain tag on an empty bin is noise
   });
 
   it('knows where a track sits on a tuning and whether it shows on the trace', () => {

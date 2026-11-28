@@ -88,6 +88,43 @@ export function truthEmitterAt(
   return best === null ? null : best.emitter.id;
 }
 
+/** A hopper tag is made from the dots on the waterfall: its emitter may have fallen silent this long ago (s). */
+export const HOPPER_TRUTH_RECENCY_S = 30;
+
+/**
+ * The emitter behind a hopper tag on a band: the strongest received hopper with a
+ * channel inside [bandMinMhz, bandMaxMhz] that was on the air within the last
+ * HOPPER_TRUTH_RECENCY_S seconds (the history the waterfall shows). Of several nets,
+ * one with a channel at the marker is preferred. Null when there is none.
+ */
+export function truthHopperIn(
+  sources: readonly SpectrumSource[],
+  bandMinMhz: number,
+  bandMaxMhz: number,
+  timeS: number,
+  marker?: { readonly freqMhz: number; readonly toleranceMhz: number },
+): string | null {
+  let best: SpectrumSource | null = null;
+  let bestAtMarker = false;
+  for (const source of sources) {
+    const hopSet = source.emitter.hopSet;
+    if (hopSet === null) continue;
+    let inside = false;
+    for (let i = 0; i < hopSet.channelsMhz.length && !inside; i += 1) {
+      inside = hopSet.channelsMhz[i] >= bandMinMhz && hopSet.channelsMhz[i] <= bandMaxMhz;
+    }
+    if (!inside) continue;
+    if (!(transmitOverlapS(source.emitter.schedule, timeS - HOPPER_TRUTH_RECENCY_S, timeS) > 0)) continue;
+    // A marker placed on one of a net's own dots picks that net out of several.
+    const atMarker = marker !== undefined && emitterOccupies(source.emitter, marker.freqMhz, marker.toleranceMhz);
+    if (best === null || (atMarker && !bestAtMarker) || (atMarker === bestAtMarker && source.prDbm > best.prDbm)) {
+      best = source;
+      bestAtMarker = atMarker;
+    }
+  }
+  return best === null ? null : best.emitter.id;
+}
+
 /** Builds a track from the marker the player tagged. `id` is assigned by the store. */
 export function trackFromTag(request: TagRequest, id: string): SignalTrack {
   const { trace, tuning, markerBin } = request;
@@ -111,7 +148,11 @@ export function trackFromTag(request: TagRequest, id: string): SignalTrack {
     lastSeenS: request.timeS,
     identity: IDENTITY_UNKNOWN,
     taggedBySensorId: request.sensorId,
-    truthEmitterId: truthEmitterAt(request.sources, markerMhz, toleranceMhz, request.timeS),
+    // A hopper is tagged as a band, wherever the marker happens to sit in it.
+    truthEmitterId: request.hopping
+      ? (truthHopperIn(request.sources, startMhz, startMhz + tuning.spanMhz, request.timeS, { freqMhz: markerMhz, toleranceMhz }) ??
+        truthEmitterAt(request.sources, markerMhz, toleranceMhz, request.timeS))
+      : truthEmitterAt(request.sources, markerMhz, toleranceMhz, request.timeS),
   };
 }
 

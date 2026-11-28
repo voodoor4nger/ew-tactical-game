@@ -77,6 +77,12 @@ spectrum dock under the map is the receiver of the selected team:
 - With a DF-capable team, select a track and *Take bearing*. The signal must be
   inside the receiver's instantaneous bandwidth and on the air. With the manual
   `SENTRY-D`, turn the antenna until the signal is strongest first.
+- A hopping net: when its dots show on the waterfall, tick *Hopper* and tag the
+  band (the dots may be up to 30 seconds old; a marker on one of a net's own dots
+  picks that net when two are up). Its bursts last a few seconds, so do not chase
+  them by hand: select the track and give the DF teams the task *Watch selected
+  track*. Each parks its DF set on the part of the band where the net has most
+  channels and takes a bearing on every burst, coarser than on a steady signal.
 - Bearings from at least two places within 60 seconds give the track a fix with a
   95 % error ellipse. A shallow crossing angle is flagged. *Nominate fix* reports
   it for scoring.
@@ -162,7 +168,7 @@ authoritative**: only the shape of the model follows P.833.
 | Spectrum display | Power per bin for each 50 ms tick: noise floor in the RBW with a seeded fluctuation; a signal adds `Pr + 10 log10(min(1, RBW / BW))` for the share of the tick it was on the air; powers add linearly; a hopper paints only the dwells that happened while the receiver was looking | `src/spectrum/computeSpectrum.ts` |
 | Sweep | A span wider than the instantaneous bandwidth is covered segment by segment at the sweep rate; probability of intercept follows from that, it is not scripted | `src/spectrum/receiver.ts` |
 | Jamming | Noise jammer, power spread evenly over its bandwidth. Power into a target channel: `J = Pr + 10 log10(overlap / B_jam)` with `Pr` from `computeLink` (jammer to target station, the target's own antenna and height). `JNR = J - N` (N: kTB, 8 dB noise figure, external noise); `SINR = SNR_link - 10 log10(1 + 10^(JNR/10))`; several jammers add linearly. Degraded when the SINR is below the SNR the link needs (10 dB), disrupted when 10 dB further down. A hopper suffers only on the channels inside the jamming band. The same sum lowers the SNR of own DF sets and paints the jamming into own spectra | `src/rf/jamming.ts`, `src/game/missionSim.ts` |
-| Bearing error | Random part `sigma = max(sigma_min, k / sqrt(SNR))`; a fixed site bias per team and emitter from N(0, 3 degrees), doubled on a path that is not clear; no bearing below the kit's required SNR | `src/df/bearing.ts` |
+| Bearing error | Random part `sigma = max(sigma_min, k / sqrt(SNR))`; a fixed site bias per team and emitter from N(0, 3 degrees), doubled on a path that is not clear. The DF set gates on the signal: the signal must reach the kit's required SNR while it is there, and the SNR in the formula is the energy over the 0.5 s window (link SNR less the share of the window the signal was in the receiver's bandwidth: a short burst, or the hop dwells that land outside), which may be up to 12 dB below the required SNR | `src/df/bearing.ts` |
 | Fix | Iterative weighted least squares in local metres, weights `1 / sigma^2`; covariance `(J^T W J)^-1`; 95 % ellipse (chi-square 5.991), CEP50 by `0.59 (sigma_a + sigma_b)`; GDOP and crossing angle | `src/df/fix.ts`, `src/df/gdop.ts` |
 | Scoring | `priority x accuracy x time` per target: accuracy 0 when the truth is outside the 95 % ellipse, 1 inside a tight ellipse, scaled down for larger ones; time 1 by the support deadline, less after; penalties for enemy signals called friendly or neutral, forced relocations and lost teams | `src/game/scoring.ts` |
 | Operation | Keyframed FLOT, friendly side test, unit position on the axis, support deadline per emitter | `src/game/operation.ts` |
@@ -198,7 +204,7 @@ the same mission.
 - **Fixes can miss their own ellipse.** The ellipse comes from the linearised covariance at the estimated position. With large bearing errors on bent paths (site bias up to several degrees) the estimate can sit well short of the emitter, where the ellipse is smaller than it should be.
 - **Site-bias allowance.** The kit reports only the random bearing error. The fix adds 3 degrees in quadrature per site (6 for a bearing the DF set reports as degraded) for the unknown site bias, and combines repeated bearings from one site into one, because repeats do not average the bias out. This is an addition to the spec.
 - **Bearing quality is known.** The DF set reports whether a path is clear, which in reality it could only estimate.
-- **Hoppers are tracked as a band.** A bearing on a hopper counts only the dwells that land inside the receiver's bandwidth; the link budget of a hopper uses the centre of its hop set.
+- **Hoppers are tracked as a band.** A bearing on a hopper counts only the dwells that land inside the receiver's bandwidth; the link budget of a hopper uses the centre of its hop set. A DF set on a hopper is parked on the densest part of the true channel set, which a real operator would have to work out from what they see.
 - **Display averaging.** The trace shows average power over a 50 ms tick, so a 10 ms hop dwell shows 7 dB below the signal's full power.
 - **Scanning teams** flag a frequency after four consecutive looks and report hopping as one band entry, not per channel.
 - **The operation is a schedule.** The FLOT and the unit follow keyframes; there is no ground combat, and the enemy only reacts through exposure, relocation and being overrun.

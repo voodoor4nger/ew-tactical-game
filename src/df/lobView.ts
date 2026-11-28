@@ -41,7 +41,8 @@ export function lobDrawSpec(lob: Lob, timeS: number, selectedTrackId: string | n
     sigmaDeg: lob.sigmaDeg,
     color: teamColor(lob.teamId),
     opacity: lobOpacity(timeS - lob.timeS),
-    label: `${lob.trackId} ${formatMissionClock(lob.timeS)}`,
+    // "~" marks a bearing the DF set reported as degraded (bent path).
+    label: `${lob.trackId} ${formatMissionClock(lob.timeS)}${lob.quality === 'degraded' ? ' ~' : ''}`,
     highlighted: lob.trackId === selectedTrackId,
   };
 }

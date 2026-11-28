@@ -16,7 +16,7 @@
  * A job whose kind is cancelled, or whose terrain is replaced by a new 'init', stops
  * at once and delivers nothing more.
  */
-import type { Station, VegetationTable } from '../data/types';
+import type { ExternalNoiseEnvironment, Station, VegetationTable } from '../data/types';
 
 export type SimJobKind = 'viewshed' | 'coverage';
 
@@ -60,6 +60,8 @@ export interface CoverageRequest {
   antennaHeightM: number;
   /** Link frequency (MHz). */
   freqMhz: number;
+  /** External noise environment (ITU-R P.372). Absent: thermal noise and noise figure only. */
+  externalNoise?: ExternalNoiseEnvironment;
   /** Signal bandwidth = receiver noise bandwidth (Hz). */
   bandwidthHz: number;
   /** Apply the deterministic log-normal shadowing term. */

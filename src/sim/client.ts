@@ -17,7 +17,7 @@
  * coarse (stride-4) picture, flagged `info.superseded`, so a drag shows a steady
  * stream of coarse results; it never reports `onDone`.
  */
-import type { Station, Terrain, ThreatType, VegetationTable } from '../data/types';
+import type { ExternalNoiseEnvironment, Station, Terrain, ThreatType, VegetationTable } from '../data/types';
 import type {
   CoverageRequest,
   MainToWorker,
@@ -86,9 +86,10 @@ export interface SimJobCallbacks<TRaster extends Uint8Array | Float32Array> {
 export function coverageRequestFor(
   rx: Station,
   threat: ThreatType,
-  options: { shadowingEnabled: boolean; miscLossDb: number; freqMhz?: number },
+  options: { shadowingEnabled: boolean; miscLossDb: number; freqMhz?: number; externalNoise?: ExternalNoiseEnvironment },
 ): CoverageRequest {
   return {
+    ...(options.externalNoise === undefined || options.externalNoise === 'none' ? {} : { externalNoise: options.externalNoise }),
     rx,
     txPowerDbm: threat.txPowerDbm,
     antennaGainDbi: threat.antennaGainDbi,

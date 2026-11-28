@@ -89,6 +89,9 @@ export function linkOptionsFor(
     shadowingEnabled,
     miscLossDb: data.scenario.miscLossDb,
   };
+  // The scenario's external noise environment applies to every link of the game.
+  const externalNoise = data.scenario.mission?.externalNoise;
+  if (externalNoise !== undefined && externalNoise !== 'none') options.externalNoise = externalNoise;
   if (workspace !== undefined) options.workspace = workspace;
   return options;
 }

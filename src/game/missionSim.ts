@@ -463,7 +463,7 @@ export class MissionSim {
   }
 
   /** Tries to take a bearing with a team on a track; a success is stored in the mission state. */
-  takeBearing(sensorId: string, trackId: string): TeamBearingResult {
+  takeBearing(sensorId: string, trackId: string, byTeamItself = false): TeamBearingResult {
     const sensor = this.state.getSensor(sensorId);
     const track = this.mission.getTrack(trackId);
     if (sensor === undefined || track === undefined) return { ok: false, reason: 'no-track', snrDb: null };
@@ -475,8 +475,13 @@ export class MissionSim {
       return { ok: false, reason: kitReceiver.df.kind === 'none' ? 'no-df' : 'no-signal', snrDb: null };
     }
     const tuning = this.tunings.get(sensorId);
-    const link = this.linkFor(sensor, emitter);
     const position = emitterPositionAt(emitter, this.engine.timeS);
+    const trueBearingDeg = bearingDeg(sensor.xM, sensor.yM, position.xM, position.yM);
+    // A team working a manual DF set on its own (watch task) turns the antenna to the
+    // strongest signal first, which is the true direction for this antenna pattern.
+    if (byTeamItself && kitReceiver.df.kind === 'manual') this.state.rotateSensor(sensorId, trueBearingDeg);
+    const aimed = this.state.getSensor(sensorId) ?? sensor;
+    const link = this.linkFor(aimed, emitter);
     const outcome = takeBearing({
       missionSeed: this.seed,
       teamId: sensor.id,
@@ -493,8 +498,8 @@ export class MissionSim {
       tickIndex: this.engine.tickIndex,
       originXM: sensor.xM,
       originYM: sensor.yM,
-      trueBearingDeg: bearingDeg(sensor.xM, sensor.yM, position.xM, position.yM),
-      antennaAzimuthDeg: sensor.azimuthDeg,
+      trueBearingDeg,
+      antennaAzimuthDeg: aimed.azimuthDeg,
       linkSnrDb: link.snrDb,
       losClear: link.losClear,
     });
@@ -620,7 +625,7 @@ export class MissionSim {
           if (confirmed.length > 0 || unconfirmed.length >= SCAN_HOPPING_PEAKS) this.possibleChanged.emit();
         }
       } else if (status.task.kind === 'watch' && timeS - status.lastBearingS >= WATCH_BEARING_INTERVAL_S) {
-        const outcome = this.takeBearing(sensor.id, status.task.trackId);
+        const outcome = this.takeBearing(sensor.id, status.task.trackId, true);
         if (outcome.ok) {
           status = { ...status, lastBearingS: timeS };
           this.teamStatus.set(sensor.id, status);

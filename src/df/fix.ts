@@ -5,6 +5,7 @@
  * A bearing theta (clockwise from north, north = -y) from (x_i, y_i) to the target
  * (X, Y) is atan2(X - x_i, y_i - Y). Each bearing is weighted by 1 / sigma^2.
  */
+import { NON_LOS_BIAS_FACTOR } from './bearing';
 import type { Lob } from './bearing';
 import { crossingAngleDeg, gdopMPerDeg } from './gdop';
 
@@ -19,7 +20,8 @@ export const CHI2_95_2DOF = 5.991;
 export const CROSSING_WARNING_DEG = 30;
 /**
  * Allowance for the unknown site bias of each bearing (deg), added in quadrature
- * to the random sigma the kit reports. Without it the ellipse would only describe
+ * to the random sigma the kit reports; doubled for bearings of 'degraded' quality,
+ * matching the doubled site bias of a path that is not clear. Without it the ellipse would only describe
  * the random error and would be too small whenever a path is bent by terrain.
  */
 export const FIX_BIAS_ALLOWANCE_DEG = 3;
@@ -217,13 +219,18 @@ export function solveFix(bearings: readonly FixBearing[]): FixSolution | null {
   };
 }
 
+/** Site-bias allowance of one bearing (deg): doubled for a bearing the DF set reports as degraded. */
+export function biasAllowanceOf(lob: Pick<Lob, 'quality'>, biasAllowanceDeg: number = FIX_BIAS_ALLOWANCE_DEG): number {
+  return lob.quality === 'degraded' ? NON_LOS_BIAS_FACTOR * biasAllowanceDeg : biasAllowanceDeg;
+}
+
 /** The estimator's view of a stored bearing: its sigma widened by the site-bias allowance. */
 export function fixBearingOf(lob: Lob, biasAllowanceDeg: number = FIX_BIAS_ALLOWANCE_DEG): FixBearing {
   return {
     originXM: lob.originXM,
     originYM: lob.originYM,
     bearingDeg: lob.bearingDeg,
-    sigmaDeg: Math.hypot(lob.sigmaDeg, biasAllowanceDeg),
+    sigmaDeg: Math.hypot(lob.sigmaDeg, biasAllowanceOf(lob, biasAllowanceDeg)),
   };
 }
 
@@ -272,7 +279,11 @@ export function combineBearingsBySite(lobs: readonly Lob[], biasAllowanceDeg: nu
       originXM: group[0].originXM,
       originYM: group[0].originYM,
       bearingDeg: meanDeg,
-      sigmaDeg: Math.sqrt(1 / sumWeight + biasAllowanceDeg * biasAllowanceDeg),
+      // A site's bearings on one emitter share a path: degraded if any of them is.
+      sigmaDeg: Math.hypot(
+        Math.sqrt(1 / sumWeight),
+        biasAllowanceOf({ quality: group.some((lob) => lob.quality === 'degraded') ? 'degraded' : 'good' }, biasAllowanceDeg),
+      ),
     });
   }
   return combined;

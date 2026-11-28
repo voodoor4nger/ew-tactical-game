@@ -63,6 +63,7 @@ export function coverageLinkOptions(
     shadowingEnabled: request.shadowingEnabled,
     miscLossDb: request.miscLossDb,
   };
+  if (request.externalNoise !== undefined && request.externalNoise !== 'none') options.externalNoise = request.externalNoise;
   if (workspace !== undefined) options.workspace = workspace;
   return options;
 }

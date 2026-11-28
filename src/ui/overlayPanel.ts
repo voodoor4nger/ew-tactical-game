@@ -371,6 +371,7 @@ export function addOverlayFeature(context: AppContext): void {
     const request = coverageRequestFor(subject.rx, subject.threat, {
       shadowingEnabled: subject.shadowingEnabled,
       miscLossDb: data.scenario.miscLossDb,
+      externalNoise: data.scenario.mission?.externalNoise,
     });
     const snrReqDb = state.sensorTypeOf(sensor.id).snrReqDb;
     const label = coverageLabel(sensor.id, subject.threat);

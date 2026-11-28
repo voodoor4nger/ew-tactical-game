@@ -1,15 +1,20 @@
 # EW Tactical Prototype
 
-A browser prototype of an electronic-warfare tactical game. You place receivers
-("sensors") on a procedurally generated 15 x 15 km terrain and see physically
-grounded radio propagation: line of sight, terrain diffraction, foliage loss and a
-live link budget against hidden enemy emitters.
+A browser prototype of an electronic-warfare tactical game. You command EW teams
+supporting a battalion attack on a procedurally generated 15 x 15 km terrain: buy
+kit within a budget, place teams behind the forward line of own troops, then
+operate their receivers in real time to find enemy signals among background
+clutter, take lines of bearing, cue other teams, and turn the bearings into
+geolocation fixes before the attack reaches them.
 
-Every enemy system in it is fictional; the names and parameters were made up for the
-game.
+The radio propagation is physically grounded: line of sight, terrain diffraction,
+foliage loss, external noise and a full link budget for every signal.
 
-It is a prototype: correct physics, a clean architecture and a working vertical
-slice come before polish.
+Every enemy system, every piece of kit and the operation are fictional; names and
+parameters were made up for the game.
+
+It is a prototype: correct physics, a clean architecture and a working game loop
+come before polish.
 
 ## Run it
 
@@ -27,58 +32,76 @@ npm run preview    # serve the production build
 There is no backend and no network call at run time: the app only fetches its own
 JSON from `public/data/`.
 
-## Using it
+## Playing a mission
 
-**Map.** Drag to pan, mouse wheel to zoom about the cursor. The status bar shows
-the position, cell, elevation and land cover under the pointer. Contour lines
-(50 m, heavier every 250 m) can be switched off in the Map section.
+**Brief.** The mission opens with the brief: the supported operation, what you have
+to do, and the threat cards. The cards describe each enemy system in general terms
+(band, signal type, bandwidth, behaviour, equipment, how to find it, priority) and
+never give a frequency or a position. *Brief* and *Threat cards* in the top bar
+reopen them at any time.
 
-**Terrain.** The map is generated from the seed in the Terrain section. Type a
-number or any text and press Enter or Regenerate. Sensors stay where they are;
-emitters are re-placed by the scenario's rules.
+**The operation.** The default scenario is a battalion attack north across the
+river. The blue line is the forward line of own troops (FLOT); it holds until
+H+5 min and then advances with the battalion marker along the axis of advance,
+across the dashed phase lines, to the objective. Teams can only be placed, and
+later moved, on the friendly side of the FLOT. A fix supports the attack when you
+report it before the FLOT comes within 1.5 km of that emitter; later fixes score
+less. Enemy positions the battalion overruns go off the air.
 
-**Sensors.** Pick a type in the Sensors section, then click the map to place it
-(at most four). `SENTRY-O` is an omni receiver; `SENTRY-D` is a 10 dBi directional
-receiver with a 30 degree beam.
+**Plan.** Buy teams from the kit list (100 points, at most four teams) by choosing a
+receiver and clicking the map; add a mast (+6 m antenna height) per team in the Plan
+section. There is no clock. The *Viewshed* and *Coverage* overlays of the selected
+team are planning aids: coverage colours every cell by the SNR an emitter of the
+chosen threat profile would give that team.
 
-- Click a marker or its list row to select it.
-- Drag a marker to move it.
-- Drag the round handle of a selected directional sensor to turn its antenna.
-- Right-click a marker, press Delete, or use the x in its list row to remove it.
-- Escape steps back one level per press: it cancels a placement, then closes the
-  link inspector, then clears the sensor selection.
+| Kit | Role | Sees at once | Bearings | Cost |
+|---|---|---|---|---|
+| `SWEEP-W` | wideband search receiver | 40 MHz, sweeps 2000 MHz/s | none | 20 |
+| `SENTRY-D` | directional receiver, 10 dBi | 10 MHz, sweeps 200 MHz/s | manual: turn the antenna to the peak | 15 |
+| `VECTOR-DF` | interferometer direction finder | 5 MHz, sweeps 100 MHz/s | instantaneous, 2 degrees at best | 35 |
+| `MAST-KIT` | mast extension | | | 10 |
 
-**Overlays** apply to the selected sensor.
+**Execute.** *Start mission* runs the clock (pause, 1x, 2x, 4x; 20 minutes). The
+spectrum dock under the map is the receiver of the selected team:
 
-- *Viewshed* darkens the terrain that has no geometric line of sight to a target of
-  the given height above ground (default 2 m).
-- *Coverage* colours every cell by the SNR that an emitter of the chosen threat
-  profile would produce at the sensor if it stood there, clamped to -10 .. +30 dB.
-  The white line is the Pd = 0.5 contour. The picture appears coarse first and
-  refines within about a second.
+- Tune by typing a centre frequency, dragging the trace, or the mouse wheel; choose
+  span and resolution bandwidth. A span wider than what the receiver sees at once
+  is swept, so a short burst can be missed.
+- The waterfall shows 30 seconds of history. A fixed-frequency signal is a vertical
+  line; a hopping net is scattered dots while a burst lasts.
+- Click a peak for a marker, then *Tag signal* to make it a track (tick *Hopper*
+  to track the whole displayed band). In the Signals list give each track an
+  identity: a threat type, friendly, neutral or unknown.
+- With a DF-capable team, select a track and *Take bearing*. The signal must be
+  inside the receiver's instantaneous bandwidth and on the air. With the manual
+  `SENTRY-D`, turn the antenna until the signal is strongest first.
+- Bearings from at least two places within 60 seconds give the track a fix with a
+  95 % error ellipse. A shallow crossing angle is flagged. *Nominate fix* reports
+  it for scoring.
 
-**Threat profile.** Chooses which emitter type the coverage map is drawn for. The
-*Shadowing* checkbox adds the log-normal shadowing term to every link (coverage and
-detection). It is off by default because it looks like speckle on the heatmap.
+The other teams work on tasks (Teams section): scan a band and flag signals, watch a
+track and take a bearing whenever it transmits, or move to a new site (4 km/h, then
+three minutes to set up). *Cue* sends the other DF teams onto the selected track;
+the cue arrives after 5 to 15 seconds. Getting three teams onto a voice burst of a
+few seconds is the core skill.
 
-**Emitters and detection.** The scenario's emitters are hidden. A sensor detects an
-emitter when its probability of detection is above 0.5; the emitter then appears
-with its name, the best sensor and the SNR, and a line joins it to every sensor
-that hears it. The Detections section lists them. *Reveal all emitters* is a debug
-toggle that shows the ground truth, with undetected emitters dimmed and their
-shortfall in dB.
+**Exposure.** Each team has an exposure meter. It rises slowly while the team
+receives, up to three times faster with line of sight to enemy positions, and jumps
+with every cue or report the team transmits. When it fills, the enemy reacts and
+the team is forced to relocate. High ground hears more and is seen more.
 
-**Link inspector.** Click an emitter (its marker, its Detections row, or a link
-line) to open the inspector for that emitter and the selected sensor (or its best
-sensor when none is selected). It shows the
-verdict, every term of the link budget, a plain-language explanation of what
-dominates, and the path profile: terrain, earth bulge, direct ray, first Fresnel
-zone, the diffraction edges and the vegetated stretches. It follows the sensor live
-while you drag or turn it.
+**Debrief.** At the end (or with *End mission*) the debrief lists every target: the
+fix, its miss distance, the ellipse, whether the truth was inside, the time of the
+first bearing, the deadline and the points, then misidentifications, exposure
+events and the mission log. The map shows the true positions with every bearing and
+ellipse of the mission.
 
-A good first experiment: put a `SENTRY-O` on the highest ridge and another on the
-valley floor by the lake, select each in turn with the Coverage overlay on, then
-open the inspector on an emitter only one of them hears.
+**Sandbox.** While planning, *Sandbox* opens the scenario editor: show the ground
+truth, add, move, delete and edit enemy and clutter emitters (frequency, power,
+schedule, hop channels), and save or load the scenario as a JSON file. In the
+sandbox emitters also appear as soon as a team's probability of detection passes
+0.5, with the link inspector of the first prototype: click an emitter to see every
+term of its link budget and the path profile.
 
 ## Physics
 
@@ -108,6 +131,23 @@ unit.
 The vegetation table in `public/data/vegetation.json` is **game-tuned, not
 authoritative**: only the shape of the model follows P.833.
 
+### Mission models
+
+| Model | What it does | File |
+|---|---|---|
+| External noise | Man-made noise, ITU-R P.372: `Fa = 67.2 - 27.7 log10(f_MHz)` (rural) or `53.6 - 28.6 log10(f_MHz)` (quiet rural), floored at 0 dB; system noise factor `F = fa + fr - 1`; floor `-174 + 10 log10(BW) + 10 log10(F)` | `src/rf/noise.ts` |
+| Emitter behaviour | Seeded transmit schedules (voice bursts of 2 to 10 s with gaps of 20 to 120 s; datalink with a 1 to 3 s gap every 60 to 180 s; continuous), hop sets of 50 channels on a 25 kHz raster with a 10 ms dwell, scripted movement, relocation after a tight fix | `src/sim/emitters.ts` |
+| Spectrum display | Power per bin for each 50 ms tick: noise floor in the RBW with a seeded fluctuation; a signal adds `Pr + 10 log10(min(1, RBW / BW))` for the share of the tick it was on the air; powers add linearly; a hopper paints only the dwells that happened while the receiver was looking | `src/spectrum/computeSpectrum.ts` |
+| Sweep | A span wider than the instantaneous bandwidth is covered segment by segment at the sweep rate; probability of intercept follows from that, it is not scripted | `src/spectrum/receiver.ts` |
+| Bearing error | Random part `sigma = max(sigma_min, k / sqrt(SNR))`; a fixed site bias per team and emitter from N(0, 3 degrees), doubled on a path that is not clear; no bearing below the kit's required SNR | `src/df/bearing.ts` |
+| Fix | Iterative weighted least squares in local metres, weights `1 / sigma^2`; covariance `(J^T W J)^-1`; 95 % ellipse (chi-square 5.991), CEP50 by `0.59 (sigma_a + sigma_b)`; GDOP and crossing angle | `src/df/fix.ts`, `src/df/gdop.ts` |
+| Scoring | `priority x accuracy x time` per target: accuracy 0 when the truth is outside the 95 % ellipse, 1 inside a tight ellipse, scaled down for larger ones; time 1 by the support deadline, less after; penalties for enemy signals called friendly or neutral, forced relocations and lost teams | `src/game/scoring.ts` |
+| Operation | Keyframed FLOT, friendly side test, unit position on the axis, support deadline per emitter | `src/game/operation.ts` |
+
+Everything random in a mission derives from the scenario seed through stateless
+hashes of (seed, stream, index), so the same seed and the same player inputs give
+the same mission.
+
 ### Where the spec left room
 
 | Question | What this prototype does |
@@ -126,13 +166,27 @@ authoritative**: only the shape of the model follows P.833.
 
 ## Known simplifications
 
+**Mission game**
+
+- **Fixes can miss their own ellipse.** The ellipse comes from the linearised covariance at the estimated position. With large bearing errors on bent paths (site bias up to several degrees) the estimate can sit well short of the emitter, where the ellipse is smaller than it should be.
+- **Site-bias allowance.** The kit reports only the random bearing error. The fix adds 3 degrees in quadrature per site (6 for a bearing the DF set reports as degraded) for the unknown site bias, and combines repeated bearings from one site into one, because repeats do not average the bias out. This is an addition to the spec.
+- **Bearing quality is known.** The DF set reports whether a path is clear, which in reality it could only estimate.
+- **Hoppers are tracked as a band.** A bearing on a hopper counts only the dwells that land inside the receiver's bandwidth; the link budget of a hopper uses the centre of its hop set.
+- **Display averaging.** The trace shows average power over a 50 ms tick, so a 10 ms hop dwell shows 7 dB below the signal's full power.
+- **Scanning teams** flag a frequency after four consecutive looks and report hopping as one band entry, not per channel.
+- **The operation is a schedule.** The FLOT and the unit follow keyframes; there is no ground combat, and the enemy only reacts through exposure, relocation and being overrun.
+- **External noise** is the P.372 man-made curve evaluated at the link frequency and floored at 0 dB; it is the same everywhere on the map.
+- **Balance.** The default scenario is tuned for seed 1337. With a 95-point force a scripted player fixes five of six targets for 105 of 190 points; the forest-covered `KESTREL-7` far to the north-east is the one that usually gets away. The scenario counts an ellipse of up to 2 km^2 as tight (the built-in default is 1).
+
+**Propagation**
+
 - **No ground reflection.** There is no two-ray or surface-wave model, no ducting,
   no multipath fading. Low antennas over open ground get free-space loss plus
   whatever the knife edges add, which is optimistic at long range.
-- **Thermal noise only.** External (man-made, galactic) noise is not modelled, so
-  VHF detection ranges are generous. With the spec's numbers `KESTREL-7` has about
-  57 dB of margin at 15 km in free space and is detectable from almost anywhere;
-  the placement puzzle lives in `MAGPIE-3` and `HERON-12`.
+- **Noise.** With the scenario's rural noise environment a VHF receiver's floor is
+  about 10 dB above its thermal floor; galactic and atmospheric noise are not
+  modelled. Even so, with the spec's numbers `KESTREL-7` has ample margin wherever
+  the path is not deep in terrain shadow.
 - **Diffraction is knife edges only**, three at most, summed. On smooth or rounded
   ground the samples next to the main edge are usually picked as the secondary
   edges and add about 6 dB each, so the method tends to overestimate there.
@@ -149,9 +203,8 @@ authoritative**: only the shape of the model follows P.833.
   over tens to hundreds of metres. With it on, the Pd = 0.5 contour is drawn for
   the median (shadowing-free) SNR so that it stays a readable line.
 - **Antennas** have an azimuth pattern only: no elevation pattern, no polarisation.
-- **Detection** is a logistic curve in SNR. There is no dwell or scan model,
-  frequency hopping is carried as metadata only, and emitters transmit continuously
-  from fixed positions.
+- **Detection in the sandbox** is a logistic curve in SNR at the type's nominal
+  frequency, without the emitter's schedule or hopping.
 - **Geometry** is a flat local grid with earth curvature applied to path profiles
   only. Terrain is 30 m cells, interpolated bilinearly. The airborne emitter is a
   120 m antenna above a fixed ground position.
@@ -164,63 +217,78 @@ authoritative**: only the shape of the model follows P.833.
 
 ## Scenario
 
-`public/data/scenario.json` holds "Ridgeline Watch": six emitters of three
-fictional types (`KESTREL-7` VHF manpack radio, `MAGPIE-3` UHF datalink,
-`HERON-12` airborne L-band control link). One sits inside dense forest and two are
-tucked behind ridges. A single sensor on the highest point of the default map
-detects three of the six. `tests/acceptance.test.ts` records a three-sensor
-placement that detects all of them, if you want the answer.
+`public/data/scenario.json` (schema version 2) holds "Ridgeline Watch": the
+mission settings (budget, mission length, noise environment, exposure, scoring,
+relocation chance, the drone's loiter path), the supported operation (FLOT
+keyframes, axis, phase lines, objective) and six enemy emitters of three fictional
+types: two `KESTREL-7` hopping voice nets, three `MAGPIE-3` command-post datalinks
+and one airborne `HERON-12` drone link. Each emitter's actual frequency or hop set
+is drawn from the scenario seed inside its type's band. `clutter.json` adds
+broadcast carriers, three friendly voice nets, UHF carriers and a cellular block.
+`kit.json` and `threatCards.json` hold the kit and the cards.
 
 Terrain is generated at start-up from the seed: fractal simplex noise for the
 hills, two ridgelines, and a river valley with lakes, scaled to 50 .. 600 m. Land
 cover (open, light woodland, dense forest, water, built-up) is derived from
-elevation, slope and noise.
+elevation, slope and noise. Enemy emitters are placed by rules (on land, inside
+dense forest, in a terrain-masked hollow), so the scenario adapts to another seed,
+but it is balanced for the default one.
 
 ## Architecture
 
 ```
 src/
   rf/        pure physics: fspl, profile, fresnel, diffraction, vegetation,
-             shadowing, antenna, linkBudget (computeLink)
+             shadowing, antenna, noise (P.372), linkBudget (computeLink)
   terrain/   generate, landcover, sample (bilinear), hillshade, noise, rng
-  sim/       worker, messages (typed protocol), handler, progressive (scheduler),
-             coverage, viewshed, client (main-thread side), detection, scenario
-  render/    PixiJS: mapLayer, contours, overlays, colormap, isolines, sprites
-             (sensor markers), emitterMarkers, camera, scene
-  ui/        plain DOM: sidebar, statusBar, gameState (store), sensorPanel,
-             threatPanel, overlayPanel, detectionPanel, linkInspector,
-             profileChart, appContext
-  data/      types (the shared contract), loaders (validated JSON), stations
+  sim/       engine (clock, link cache), emitters (schedules, hopping, movement),
+             clutter, mission, random (seeded hashes); worker, messages, handler,
+             progressive, coverage, viewshed, client; detection, scenario
+  spectrum/  noise, receiver, computeSpectrum, waterfall, tracks, spectrumPanel,
+             signalList
+  df/        bearing, fix, gdop, lobView
+  game/      missionSim (the headless mission), missionState, missionRuntime, kit,
+             teams, tasks, exposure, operation, scoring, threatCards,
+             missionScreens (brief, cards, debrief), planPanel, teamPanel,
+             timeControls
+  editor/    sandbox, scenarioIO, draft
+  render/    PixiJS: mapLayer, contours, overlays, operationLayer, lobLayer,
+             sprites, emitterMarkers, camera, scene
+  ui/        plain DOM: sidebar, statusBar, gameState (store), panels,
+             linkInspector, profileChart, appContext
+  data/      types (the shared contract), loaders, missionSchema, missionData
   main.ts    composition root
-public/data/ threats.json, sensors.json, vegetation.json, scenario.json
+public/data/ threats, sensors, vegetation, scenario, clutter, kit, threatCards
 tests/       Vitest
 ```
 
-- **Rasters are typed arrays** (`Float32Array`, `Uint8Array`), never per-cell
-  objects.
-- **The worker** computes the viewshed and the coverage map. The terrain is sent
-  once at init as transferred copies, and results come back as transferred typed
-  arrays. Work is time-sliced over three passes (every 4th, every 2nd, every cell),
-  and a generation counter abandons a job as soon as a newer one exists. The coarse
-  pass of a job that has started always completes, so dragging a sensor gives a
-  steady stream of coarse pictures.
-- **Coverage sits behind `CoverageBackend`** (`src/sim/coverage.ts`). The CPU
-  backend calls `computeLink` per cell; a WebGL or WebGPU backend can replace it
-  without touching the scheduler or the UI.
-- **Detection and the link inspector run on the main thread** with the same pure
-  functions. A scenario is a couple of dozen links, each a few microseconds.
-- **UI state** is one store (`GameState`) with typed change events. Features are
-  modules that take the app context and subscribe to what they need.
+- **`computeLink` is the single source of truth for received power.** The spectrum
+  display, bearings, detection, coverage and the link inspector all go through it.
+- **The mission is a headless simulation** (`MissionSim`): clock, emitters, teams,
+  tasks, cues, exposure, bearings, fixes and scoring, with no DOM. The app wraps it
+  and feeds it time from the render loop; tests step it tick by tick. Sim time is
+  always tick index times 50 ms.
+- **Link budgets are cached** per team and emitter and recomputed only when either
+  end changes (moving emitters at most every 500 ms).
+- **Rasters are typed arrays**; the viewshed and coverage maps are computed in a Web
+  Worker, time-sliced over three passes with generation-counter cancellation, behind
+  a `CoverageBackend` interface that a GPU backend can replace.
+- **State** lives in two stores with typed change events: `GameState` (teams,
+  selection, overlays) and `MissionState` (phase, tracks, bearings, fixes).
 - `window.__ew` is a read-only debug handle (state, terrain, camera, probes).
 
 ## Tests
 
-`npm test` runs the suite in a few seconds. It covers the physics formulas (the ten
-tests the spec requires have titles starting with `[spec]`), the terrain generator,
-the worker protocol and scheduler through a fake worker, the viewshed and coverage
-against `computeLink`, detection and scenario placement, and the pure parts of the
-rendering and UI. `tests/acceptance.test.ts` checks the default scenario and that a
-ridgetop sensor covers more than a valley sensor.
+`npm test` runs about 820 tests in a few seconds. They cover the physics formulas
+(the tests the first spec requires have titles starting with `[spec]`), external
+noise, the spectrum levels, the sweep intercept rate against the analytic value over
+1000 seeded trials, hop painting, the bearing error model, the fix estimator (truth
+recovered within 1 m from perfect bearings, ellipse coverage near 95 %), scoring,
+the operation geometry, save and load round trips, and determinism.
+`tests/acceptance-mission.test.ts` plays the default mission from start to debrief
+with a scripted player that only uses the game's own controls and never reads the
+ground truth. `tests/acceptance.test.ts` keeps the first prototype's sandbox puzzle
+on a frozen copy of its scenario.
 
 ## Performance
 
@@ -230,11 +298,6 @@ takes about 57 ms, the full coverage map about 0.9 s and a full viewshed about
 
 ## Next steps
 
-- **Frequency hopping and scanning.** Simulate hop sets and receiver scan
-  strategies in time, with a waterfall display. The hop parameters are already in
-  `threats.json`.
-- **Direction finding.** Bearings from directional sensors, triangulation, and
-  geolocation error ellipses.
 - **Jamming.** Jammer placement and J/S at the victim receiver, reusing the link
   budget in the other direction.
 - **WebGPU coverage.** A GPU backend behind `CoverageBackend` for instant full
@@ -243,5 +306,7 @@ takes about 57 ms, the full coverage map about 0.9 s and a full viewshed about
   Bullington construction, rounded obstacles, a two-ray ground reflection, external
   noise from ITU-R P.372, spatially correlated shadowing, clutter heights added to
   the terrain, antenna elevation patterns.
-- **Game layer.** Threat cards, scoring, a turn structure, moving emitters.
+- **TDOA / FDOA geolocation** alongside bearings.
+- **Smarter enemy.** Emission control, deception emitters, counter-fire on exposed teams, a manoeuvre that reacts to your fixes.
+- **More scenarios**, balanced with the sandbox editor, and a seed-independent balance pass.
 - **Real terrain.** Import of real-world elevation and land-cover data.

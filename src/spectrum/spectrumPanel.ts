@@ -437,7 +437,7 @@ export function addSpectrumFeature(context: AppContext, runtime: MissionRuntime,
     const outcome = runtime.takeBearing(sensor.id, track.id);
     if (outcome.ok) {
       bearingNote.textContent =
-        `${outcome.lob.id}: ${outcome.lob.bearingDeg.toFixed(1)}° ±${outcome.lob.sigmaDeg.toFixed(1)}° on ${track.id} (SNR ${outcome.lob.snrDb.toFixed(0)} dB)`;
+        `${outcome.lob.id}: ${outcome.lob.bearingDeg.toFixed(1)}° ±${outcome.lob.sigmaDeg.toFixed(1)}° on ${track.id} (SNR ${outcome.lob.snrDb.toFixed(0)} dB${outcome.lob.quality === 'degraded' ? ', degraded path' : ''})`;
     } else {
       bearingNote.textContent =
         outcome.reason === 'no-track' ? 'Select a track first' : outcome.reason === 'not-ready' ? 'Receiver not ready (moving or setting up)' : BEARING_FAILURE_TEXT[outcome.reason] +

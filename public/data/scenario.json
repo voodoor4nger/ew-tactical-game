@@ -10,15 +10,15 @@
     "briefing": "2nd Battalion attacks north across the river to seize OBJ FALCON on the far ridge. Your EW teams support the attack from the friendly side of the FLOT: find the enemy's command nets, datalinks and drone control link, fix them, and report each fix before the lead companies close on it. Stay hidden: every cue and report you transmit, and every minute on exposed high ground, helps the enemy find you.",
     "relocationChance": 0.5,
     "exposure": {
-      "baseRatePerMin": 0.02,
-      "losFactor": 3,
-      "transmitJump": 0.08,
+      "baseRatePerMin": 0.01,
+      "losFactor": 2,
+      "transmitJump": 0.03,
       "threshold": 1,
       "penalty": "relocate",
       "afterRelocation": 0.3
     },
     "scoring": {
-      "tightEllipseKm2": 1,
+      "tightEllipseKm2": 2,
       "minAccuracyFactor": 0.2,
       "lateFactor": 0.4,
       "misidentificationPenalty": 10,
@@ -68,7 +68,7 @@
     { "id": "E2", "threatId": "MAGPIE-3", "label": "MAGPIE-3 / E2", "xM": 10815, "yM": 3315, "snap": "masked" },
     { "id": "E3", "threatId": "KESTREL-7", "label": "KESTREL-7 / E3", "xM": 5595, "yM": 6795, "snap": "land" },
     { "id": "E4", "threatId": "MAGPIE-3", "label": "MAGPIE-3 / E4", "xM": 7395, "yM": 6195, "snap": "land" },
-    { "id": "E5", "threatId": "MAGPIE-3", "label": "MAGPIE-3 / E5", "xM": 3315, "yM": 5715, "snap": "masked" },
+    { "id": "E5", "threatId": "MAGPIE-3", "label": "MAGPIE-3 / E5", "xM": 3015, "yM": 8205, "snap": "masked" },
     { "id": "E6", "threatId": "HERON-12", "label": "HERON-12 / E6", "xM": 6495, "yM": 5205, "snap": "none" }
   ]
 }

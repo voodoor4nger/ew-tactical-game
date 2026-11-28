@@ -138,6 +138,7 @@ describe('fixes from stored bearings', () => {
     sigmaDeg: 2,
     snrDb: 30,
     manual: false,
+    quality: 'good',
     truthEmitterId: 'E1',
   });
 
@@ -197,7 +198,7 @@ describe('fixes in the mission state', () => {
 describe('repeated bearings from one site', () => {
   const lobAt = (id: string, site: number, errorDeg: number, timeS: number): Lob => ({
     id, teamId: `S${site + 1}`, trackId: 'T1', timeS, originXM: SITES[site][0], originYM: SITES[site][1],
-    bearingDeg: trueBearingDeg(SITES[site][0], SITES[site][1]) + errorDeg, sigmaDeg: 2, snrDb: 30, manual: false, truthEmitterId: 'E1',
+    bearingDeg: trueBearingDeg(SITES[site][0], SITES[site][1]) + errorDeg, sigmaDeg: 2, snrDb: 30, manual: false, quality: 'good', truthEmitterId: 'E1',
   });
 
   it('are combined into one bearing whose sigma never drops below the bias allowance', async () => {
@@ -228,5 +229,36 @@ describe('repeated bearings from one site', () => {
     expect(three.areaKm2).toBeLessThan(ten.areaKm2);
     // one site alone gives no fix, however many bearings
     expect(fixFromLobs(Array.from({ length: 5 }, (_, i) => lobAt(`A${i}`, 0, 0, 100 + i)))).toBeNull();
+  });
+});
+
+describe('bearing quality', () => {
+  it('a bearing on a path that is not clear is reported as degraded, and the fix trusts it less', async () => {
+    const { takeBearing } = await import('../src/df/bearing');
+    const { biasAllowanceOf, combineBearingsBySite } = await import('../src/df/fix');
+    const emitter = {
+      id: 'E1', label: 'E1', side: 'enemy' as const, threatId: 'MAGPIE-3', signalType: 'datalink', xM: 5000, yM: 5000,
+      antennaHeightM: 8, antennaGainDbi: 3, txPowerDbm: 43, bandwidthHz: 200_000, freqMhz: 350, hopSet: null,
+      schedule: new Float64Array([0, 1200]), path: null,
+    };
+    const request = {
+      missionSeed: 1, teamId: 'S1', trackId: 'T1', emitter, df: { sigmaMinDeg: 2, kDeg: 30, manual: false }, snrReqDb: 8,
+      centerMhz: 350, ibwMhz: 5, timeS: 100, tickIndex: 2000, originXM: 1000, originYM: 1000,
+      trueBearingDeg: 135, antennaAzimuthDeg: 0, linkSnrDb: 30,
+    };
+    const clear = takeBearing({ ...request, losClear: true });
+    const bent = takeBearing({ ...request, losClear: false });
+    if (!clear.ok || !bent.ok) throw new Error('expected bearings');
+    expect(clear.lob.quality).toBe('good');
+    expect(bent.lob.quality).toBe('degraded');
+    expect(biasAllowanceOf(clear.lob)).toBe(3);
+    expect(biasAllowanceOf(bent.lob)).toBe(6);
+    const good = combineBearingsBySite([{ ...clear.lob, id: 'L1' }])[0];
+    const degraded = combineBearingsBySite([{ ...bent.lob, id: 'L1' }])[0];
+    expect(good.sigmaDeg).toBeCloseTo(Math.hypot(2, 3), 9);
+    expect(degraded.sigmaDeg).toBeCloseTo(Math.hypot(2, 6), 9);
+    // one degraded bearing in a site's group makes the group degraded
+    const mixed = combineBearingsBySite([{ ...clear.lob, id: 'L1' }, { ...bent.lob, id: 'L2' }])[0];
+    expect(mixed.sigmaDeg).toBeCloseTo(Math.hypot(Math.sqrt(2), 6), 9);
   });
 });

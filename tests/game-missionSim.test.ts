@@ -136,7 +136,9 @@ describe('MissionSim', () => {
     expect(world.sim.mission.getTrack(trackId)?.truthEmitterId).toBe('E4');
     const before = world.sim.team('S1').exposure;
     expect(world.sim.sendCue('S1', trackId, ['S2', 'S3'])).toBe(2);
-    expect(world.sim.team('S1').exposure - before).toBeCloseTo(DEFAULT_EXPOSURE_SETTINGS.transmitJump, 9);
+    const jump = world.sim.exposureSettings.transmitJump; // from the scenario file
+    expect(jump).toBe(0.03);
+    expect(world.sim.team('S1').exposure - before).toBeCloseTo(jump, 9);
     expect(world.sim.pendingCues.length).toBe(2);
     expect(world.sim.team('S2').task.kind).toBe('idle');
     world.run(4.9);
@@ -161,7 +163,7 @@ describe('MissionSim', () => {
     const exposureBefore = world.sim.team('S1').exposure;
     const nominated = world.sim.nominateFix(trackId, 'S1');
     expect(nominated?.nominated).toBe(true);
-    expect(world.sim.team('S1').exposure).toBeGreaterThan(exposureBefore + 0.07);
+    expect(world.sim.team('S1').exposure).toBeGreaterThan(exposureBefore + 0.9 * jump);
     expect(world.sim.events.at(-1)?.kind).toBe('report');
   });
 
@@ -254,6 +256,7 @@ describe('MissionSim', () => {
         sigmaDeg: 0.2,
         snrDb: 40,
         manual: false,
+        quality: 'good',
         truthEmitterId: 'E4',
       });
     });

@@ -24,6 +24,8 @@ export const NON_LOS_BIAS_FACTOR = 2;
 /** LOBs fade on the map over this much mission time (s). */
 export const LOB_FADE_S = 300;
 
+export type BearingQuality = 'good' | 'degraded';
+
 /** A line of bearing taken by a team on a track. */
 export interface Lob {
   /** L1, L2, ... */
@@ -41,6 +43,12 @@ export interface Lob {
   readonly snrDb: number;
   /** True for a manual bearing (the antenna azimuth the operator chose). */
   readonly manual: boolean;
+  /**
+   * What the DF set reports about the wavefront: 'good' on a clear path, 'degraded'
+   * when the path is not `losClear` (the signal arrives bent over a crest, so the
+   * bearing may be several degrees off). The fix gives degraded bearings less weight.
+   */
+  readonly quality: BearingQuality;
   /** Ground truth for the debrief only: the emitter the bearing was taken on. */
   readonly truthEmitterId: string;
 }
@@ -187,6 +195,7 @@ export function takeBearing(request: BearingRequest): BearingOutcome {
       sigmaDeg,
       snrDb,
       manual: request.df.manual,
+      quality: request.losClear ? 'good' : 'degraded',
       truthEmitterId: request.emitter.id,
     },
   };

@@ -1293,13 +1293,16 @@ describe('station helpers', () => {
     });
 
     it('leaves the other options to the computeLink defaults', () => {
+      // The scenario's external noise environment travels with the options; without one it is left out.
       expect(linkOptionsFor(magpie, data, true)).toEqual({
         bandwidthHz: 200_000,
         vegetation: data.vegetation,
         shadowingEnabled: true,
         miscLossDb: 0,
+        externalNoise: 'rural',
       });
-      expect(Object.keys(linkOptionsFor(magpie, data, true)).sort()).toEqual([
+      const { mission: _mission, version: _version, ...versionOne } = data.scenario;
+      expect(Object.keys(linkOptionsFor(magpie, { ...data, scenario: versionOne }, true)).sort()).toEqual([
         'bandwidthHz',
         'miscLossDb',
         'shadowingEnabled',

@@ -96,7 +96,7 @@ export function addObjectivesPanel(context: AppContext, runtime: MissionRuntime,
         ? ''
         : phase === 'plan'
           ? 'Degrade and disrupt tasks need a jammer team (HAMMER-J or LANCE-J) with a good path to the target.'
-          : 'Tag the target signal, select it, then give a jammer team the task "Jam selected track".';
+          : 'Tag the target signal, then press a jammer team on its row under Signals.';
   };
 
   sim.onObjectivesChanged(render);

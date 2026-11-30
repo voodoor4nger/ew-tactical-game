@@ -1399,6 +1399,39 @@ body {
 .team-row-id { color: var(--color-sensor); font-weight: 600; }
 .team-row-head select { margin-left: auto; width: auto; max-width: 150px; padding: 1px 4px; font-size: 11px; }
 .team-row-status { color: var(--color-text-muted); margin: 2px 0; }
+.team-row-orders { display: flex; gap: var(--space-1); margin-top: 4px; }
+.team-order { width: auto; padding: 1px 8px; font-size: 11px; }
+.team-order.is-armed { border-color: var(--color-warning); color: var(--color-warning); }
+/* Prompt for a click on the map, on the map. */
+.map-prompt {
+  position: absolute;
+  top: var(--space-3);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 90%;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-panel);
+  border: 1px solid var(--color-warning);
+  color: var(--color-text);
+  font-size: 13px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+.map-prompt[hidden] { display: none; }
+.map-prompt-cancel { width: auto; padding: 1px 8px; font-size: 11px; white-space: nowrap; }
+#map.is-picking canvas { cursor: crosshair !important; }
+/* What can be done with a tagged signal, on its row. */
+.track-actions { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
+.track-actions[hidden] { display: none; }
+.track-action-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.track-action-label { color: var(--color-text-muted); min-width: 44px; }
+.track-chip { width: auto; padding: 1px 7px; font-size: 11px; font-family: var(--font-mono); }
+.track-chip.is-active { border-color: var(--color-accent); color: var(--color-accent); }
+.track-chip.is-jam.is-active { border-color: var(--color-warning); color: var(--color-warning); }
+.track-action-none { color: var(--color-text-faint); }
 .team-meter { height: 4px; background: var(--color-input); }
 .team-meter-fill { height: 100%; background: var(--color-accent); }
 .team-meter-fill.is-high { background: var(--color-danger); }

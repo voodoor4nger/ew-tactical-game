@@ -91,10 +91,58 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
     }
     flightLayer.setFlights(specs);
   };
+  // The prompt for a map click sits on the map, where the click will go.
+  const prompt = document.createElement('div');
+  prompt.className = 'map-prompt';
+  prompt.id = 'map-prompt';
+  prompt.hidden = true;
+  const promptText = document.createElement('span');
+  promptText.id = 'map-prompt-text';
+  const promptCancel = document.createElement('button');
+  promptCancel.type = 'button';
+  promptCancel.className = 'btn map-prompt-cancel';
+  promptCancel.textContent = 'Cancel (Esc)';
+  prompt.append(promptText, promptCancel);
+  context.mapElement.append(prompt);
+  const showPrompt = (text: string | null): void => {
+    prompt.hidden = text === null;
+    promptText.textContent = text ?? '';
+    context.mapElement.classList.toggle('is-picking', text !== null);
+  };
+  /** What came of an order: under the team list and in the status bar below the map. */
+  const say = (text: string): void => {
+    cueNote.textContent = text;
+    context.statusBar.setMessage(text);
+  };
   const disarm = (): void => {
     armed = null;
     flightLayer.setPreview(null);
+    showPrompt(null);
   };
+  /** Waits for the map click(s) of a move, a flight to a point, or a racetrack. */
+  const arm = (teamId: string, kind: 'move' | 'racetrack'): void => {
+    if (armed !== null && armed.teamId === teamId && armed.kind === kind) {
+      // A second press on the same button takes the order back.
+      disarm();
+      render();
+      return;
+    }
+    disarm();
+    armed = { teamId, kind, first: null };
+    const sensor = state.getSensor(teamId);
+    showPrompt(
+      kind === 'racetrack'
+        ? `Click the map where one end of ${teamId}'s racetrack should be.`
+        : sensor !== undefined && flies(sensor)
+          ? `Click the map where ${teamId} should fly to.`
+          : `Click the map where ${teamId} should move to.`,
+    );
+    render();
+  };
+  promptCancel.addEventListener('click', () => {
+    disarm();
+    render();
+  });
 
   const taskOptions = (sensor: Readonly<PlacedSensor>): Array<{ value: string; label: string }> => {
     const receiver = sim.receiverFor(sensor);
@@ -110,15 +158,8 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
         { value: 'jam:barrage', label: `Jam selected track (barrage, ${jammer.barrageBandwidthMhz} MHz)` },
       );
     }
-    if (flies(sensor)) {
-      // Flying is not a task: the drone keeps scanning, watching or jamming on the way.
-      options.push(
-        { value: 'move', label: 'Fly to a point (then click the map)' },
-        { value: 'racetrack', label: 'Fly a racetrack (click its two ends)' },
-      );
-    } else {
-      options.push({ value: 'move', label: 'Move (then click the map)' });
-    }
+    // Moving is ordered with the buttons on the row; the list only shows it while a team is on its way.
+    if (!flies(sensor)) options.push({ value: 'move', label: 'Moving' });
     return options;
   };
 
@@ -128,7 +169,7 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
     return task.kind;
   };
 
-  const rows = new Map<string, { root: HTMLElement; status: HTMLElement; meter: HTMLElement; select: HTMLSelectElement }>();
+  const rows = new Map<string, { root: HTMLElement; status: HTMLElement; meter: HTMLElement; select: HTMLSelectElement; orderButtons: HTMLButtonElement[] }>();
 
   const render = (): void => {
     const executing = runtime.state.phase === 'execute';
@@ -159,6 +200,8 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
           const element = document.createElement('option');
           element.value = option.value;
           element.textContent = option.label;
+          // Shown while the team moves, never chosen from the list.
+          if (option.value === 'move') element.hidden = true;
           select.append(element);
         }
         select.addEventListener('change', () => {
@@ -176,12 +219,6 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
             } else {
               cueNote.textContent = `${sensor.id} is radiating: the enemy takes bearings on it all the time, and own receivers lose that frequency.`;
             }
-          } else if (value === 'move') {
-            armed = { teamId: sensor.id, kind: 'move', first: null };
-            cueNote.textContent = `Click the map to send ${sensor.id} there.`;
-          } else if (value === 'racetrack') {
-            armed = { teamId: sensor.id, kind: 'racetrack', first: null };
-            cueNote.textContent = `Click the map where one end of ${sensor.id}'s racetrack should be.`;
           } else if (value.startsWith('scan:')) {
             const band = SCAN_BANDS.find((candidate) => candidate.id === value.slice(5));
             if (band !== undefined) sim.setTask(sensor.id, { kind: 'scan', minMhz: band.minMhz, maxMhz: band.maxMhz });
@@ -200,13 +237,33 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
         const meter = document.createElement('div');
         meter.className = 'team-meter-fill';
         meterTrack.append(meter);
-        root.append(head, status, meterTrack);
+        // Orders that end with a click on the map: one button each.
+        const orders = document.createElement('div');
+        orders.className = 'team-row-orders';
+        const orderButton = (kind: 'move' | 'racetrack', label: string, title: string): HTMLButtonElement => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'btn team-order';
+          button.dataset.order = kind;
+          button.textContent = label;
+          button.title = title;
+          button.addEventListener('click', () => arm(sensor.id, kind));
+          orders.append(button);
+          return button;
+        };
+        const orderButtons = flies(sensor)
+          ? [
+              orderButton('move', 'Fly to', 'Then click the map: the drone flies there and holds. It keeps its task on the way.'),
+              orderButton('racetrack', 'Racetrack', 'Then click the two ends on the map: the drone flies laps between them. It keeps its task.'),
+            ]
+          : [orderButton('move', 'Move', `Then click the map, on the friendly side of the FLOT. The team packs up, moves, and sets up again for ${runtime.settings.setupTimeS} s.`)];
+        root.append(head, status, meterTrack, orders);
         root.addEventListener('click', (event) => {
           if (event.target instanceof HTMLSelectElement) return;
           state.selectSensor(sensor.id);
         });
         list.append(root);
-        row = { root, status, meter, select };
+        row = { root, status, meter, select, orderButtons };
         rows.set(sensor.id, row);
       }
       const share = Math.min(1, team.exposure / sim.exposureSettings.threshold);
@@ -224,7 +281,11 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
       row.root.classList.toggle('is-jamming', team.task.kind === 'jam' && !team.lost);
       row.root.classList.toggle('is-lost', isOut(team));
       row.root.classList.toggle('is-selected', state.selectedSensorId === sensor.id);
-      if (armed?.teamId !== sensor.id && document.activeElement !== row.select) {
+      for (const button of row.orderButtons) {
+        button.disabled = isOut(team) || team.moving;
+        button.classList.toggle('is-armed', armed !== null && armed.teamId === sensor.id && armed.kind === button.dataset.order);
+      }
+      if (document.activeElement !== row.select) {
         const value = currentValue(team.task);
         if (row.select.value !== value) row.select.value = value;
       }
@@ -277,22 +338,24 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
     if (kind === 'racetrack' && first === null) {
       armed = { teamId, kind, first: here };
       flightLayer.setPreview({ color: teamColor(teamId), first: here, track: null });
-      cueNote.textContent = 'Now click the other end (the same spot again gives a circular orbit). Esc cancels.';
+      showPrompt('Now click the other end. The same spot again gives a circular orbit.');
       return;
     }
     disarm();
-    // The select went to "fly": back to the task the drone keeps.
-    rows.get(teamId)?.select.blur();
     if (kind === 'racetrack' && first !== null) {
-      cueNote.textContent = sim.setFlight(teamId, { kind: 'racetrack', a: first, b: here })
-        ? `${teamId} is joining its racetrack. It keeps its task and works all the way round.`
-        : `${teamId} cannot fly that racetrack.`;
+      say(
+        sim.setFlight(teamId, { kind: 'racetrack', a: first, b: here })
+          ? `${teamId} is joining its racetrack. It keeps its task and works all the way round.`
+          : `${teamId} cannot fly that racetrack.`,
+      );
     } else if (sim.setTask(teamId, { kind: 'move', toXM: here.xM, toYM: here.yM })) {
-      cueNote.textContent = airborne
-        ? `${teamId} is flying there. It keeps its task and works on the way.`
-        : `${teamId} is moving; it sets up for ${runtime.settings.setupTimeS} s on arrival.`;
+      say(
+        airborne
+          ? `${teamId} is flying there. It keeps its task and works on the way.`
+          : `${teamId} is moving; it sets up for ${runtime.settings.setupTimeS} s on arrival.`,
+      );
     } else {
-      cueNote.textContent = airborne ? `${teamId} cannot go there.` : `${teamId} cannot go there: teams stay on the friendly side of the FLOT.`;
+      say(airborne ? `${teamId} cannot go there.` : `${teamId} cannot go there: teams stay on the friendly side of the FLOT.`);
     }
     render();
     renderFlights();

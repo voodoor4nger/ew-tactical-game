@@ -4,6 +4,7 @@
  * display.
  */
 import type { ThreatType } from '../data/types';
+import { isOut } from '../game/teams';
 import { formatMissionClock } from '../game/timeControls';
 import type { MissionRuntime } from '../game/missionRuntime';
 import type { AppContext } from '../ui/appContext';
@@ -11,6 +12,82 @@ import { IDENTITY_FRIENDLY, IDENTITY_NEUTRAL, IDENTITY_UNKNOWN } from './tracks'
 import type { SignalTrack } from './tracks';
 import { CROSSING_WARNING_DEG } from '../df/fix';
 import type { Fix } from '../df/fix';
+import type { TeamTask } from '../game/tasks';
+
+/** What the signal list needs to know about a team to offer it for a track. */
+export interface TrackTeam {
+  readonly id: string;
+  readonly typeId: string;
+  /** Lost, or a drone that has landed. */
+  readonly out: boolean;
+  readonly hasDf: boolean;
+  /** Bandwidths of the team's jammer (MHz), or null without one. */
+  readonly jammer: { readonly spotMhz: number; readonly barrageMhz: number } | null;
+  readonly freqMinMhz: number;
+  readonly freqMaxMhz: number;
+  readonly task: TeamTask;
+}
+
+/** One team that can be put on a track, as a button of the track's row. */
+export interface TrackTeamAction {
+  readonly teamId: string;
+  readonly task: 'watch' | 'jam:spot' | 'jam:barrage';
+  readonly label: string;
+  /** The team is doing exactly this on this track now: pressing again takes it off. */
+  readonly active: boolean;
+  /** Null when the team can do it, otherwise why not. */
+  readonly blocked: string | null;
+  readonly title: string;
+}
+
+/**
+ * The teams that can take bearings on a track, and the teams that can jam it (one
+ * entry per jamming mode). Teams without the kit are left out; teams that have it but
+ * cannot use it here are listed with the reason.
+ */
+export function trackTeamActions(
+  track: { readonly id: string; readonly freqMhz: number },
+  teams: readonly TrackTeam[],
+): { watch: TrackTeamAction[]; jam: TrackTeamAction[] } {
+  const watch: TrackTeamAction[] = [];
+  const jam: TrackTeamAction[] = [];
+  for (const team of teams) {
+    const inBand = track.freqMhz >= team.freqMinMhz && track.freqMhz <= team.freqMaxMhz;
+    const gone = team.out ? `${team.id} is out of the mission` : null;
+    if (team.hasDf) {
+      const active = team.task.kind === 'watch' && team.task.trackId === track.id;
+      const blocked = gone ?? (inBand ? null : `${team.typeId} does not cover ${track.freqMhz.toFixed(1)} MHz`);
+      watch.push({
+        teamId: team.id,
+        task: 'watch',
+        label: team.id,
+        active,
+        blocked,
+        title: blocked ?? (active ? `${team.id} is watching ${track.id}: press to take it off` : `${team.id} (${team.typeId}) parks on ${track.id} and takes a bearing whenever it transmits`),
+      });
+    }
+    if (team.jammer !== null) {
+      for (const mode of ['spot', 'barrage'] as const) {
+        const active = team.task.kind === 'jam' && team.task.trackId === track.id && team.task.mode === mode;
+        const widthMhz = mode === 'spot' ? team.jammer.spotMhz : team.jammer.barrageMhz;
+        const blocked = gone ?? (inBand ? null : `${team.typeId} cannot transmit on ${track.freqMhz.toFixed(1)} MHz`);
+        jam.push({
+          teamId: team.id,
+          task: `jam:${mode}`,
+          label: `${team.id} ${mode}`,
+          active,
+          blocked,
+          title:
+            blocked ??
+            (active
+              ? `${team.id} is jamming ${track.id}: press to stop`
+              : `${team.id} (${team.typeId}) radiates noise ${widthMhz} MHz wide on ${track.id}${mode === 'barrage' ? ' (for hoppers: less power per channel)' : ''}. The enemy takes bearings on a jammer all the time.`),
+        });
+      }
+    }
+  }
+  return { watch, jam };
+}
 
 /** One line about a track's bearings and fix, with the crossing-angle warning. */
 export function trackFixText(lobCount: number, fix: Fix | null, nominated: Fix | null): string {
@@ -61,13 +138,83 @@ export function addSignalList(context: AppContext, runtime: MissionRuntime): voi
   list.id = 'signal-list';
   section.addElement(list);
   const options = identityOptions(context.data.threats);
-  const rows = new Map<string, { root: HTMLElement; detail: HTMLElement; select: HTMLSelectElement; fix: HTMLElement; nominate: HTMLButtonElement }>();
+  const rows = new Map<
+    string,
+    { root: HTMLElement; detail: HTMLElement; select: HTMLSelectElement; fix: HTMLElement; nominate: HTMLButtonElement; actions: HTMLElement; actionsKey: string }
+  >();
+  const sim = runtime.sim;
+
+  const teamsNow = (): TrackTeam[] =>
+    context.state.sensors.map((sensor) => {
+      const receiver = sim.receiverFor(sensor);
+      const jammer = sim.kitFor(sensor).jammer;
+      const status = sim.team(sensor.id);
+      return {
+        id: sensor.id,
+        typeId: sensor.typeId,
+        out: isOut(status),
+        hasDf: receiver.df !== 'none',
+        jammer: jammer === undefined ? null : { spotMhz: jammer.spotBandwidthMhz, barrageMhz: jammer.barrageBandwidthMhz },
+        freqMinMhz: receiver.freqMinMhz,
+        freqMaxMhz: receiver.freqMaxMhz,
+        task: status.task,
+      };
+    });
+
+  /** Puts a team on a track, or takes it off when it is already doing that. */
+  const press = (trackId: string, action: TrackTeamAction): void => {
+    if (action.blocked !== null) return;
+    if (action.active) sim.setTask(action.teamId, { kind: 'idle' });
+    else if (action.task === 'watch') sim.setTask(action.teamId, { kind: 'watch', trackId });
+    else sim.setTask(action.teamId, { kind: 'jam', trackId, mode: action.task === 'jam:spot' ? 'spot' : 'barrage' });
+  };
+
+  /** Fills the action lines of a row: "Watch" and "Jam" with one button per team that has the kit. */
+  const fillActions = (container: HTMLElement, trackId: string, lines: { watch: TrackTeamAction[]; jam: TrackTeamAction[] }): void => {
+    container.replaceChildren();
+    for (const [caption, actions, none] of [
+      ['Watch', lines.watch, 'no team with direction finding'],
+      ['Jam', lines.jam, 'no jammer fielded'],
+    ] as const) {
+      const line = document.createElement('div');
+      line.className = 'track-action-line';
+      line.dataset.line = caption.toLowerCase();
+      const label = document.createElement('span');
+      label.className = 'track-action-label';
+      label.textContent = caption;
+      line.append(label);
+      if (actions.length === 0) {
+        const empty = document.createElement('span');
+        empty.className = 'track-action-none';
+        empty.textContent = none;
+        line.append(empty);
+      }
+      for (const action of actions) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = `btn track-chip${action.task === 'watch' ? '' : ' is-jam'}`;
+        chip.dataset.teamId = action.teamId;
+        chip.dataset.task = action.task;
+        chip.textContent = action.label;
+        chip.title = action.title;
+        chip.disabled = action.blocked !== null;
+        chip.classList.toggle('is-active', action.active);
+        chip.setAttribute('aria-pressed', action.active ? 'true' : 'false');
+        chip.addEventListener('click', (event) => {
+          event.stopPropagation();
+          press(trackId, action);
+        });
+        line.append(chip);
+      }
+      container.append(line);
+    }
+  };
 
   const render = (): void => {
     const tracks = runtime.state.tracks;
     summary.textContent =
       tracks.length === 0
-        ? 'No signals tagged. Place a marker on a peak in the spectrum, then press Tag signal.'
+        ? 'No signals tagged. Click a peak on the spectrum below the map, then press Tag signal.'
         : `${tracks.length} tagged, ${tracks.filter((track) => track.identity !== IDENTITY_UNKNOWN).length} identified`;
     for (const [id, row] of rows) {
       if (runtime.state.getTrack(id) === undefined) {
@@ -122,12 +269,15 @@ export function addSignalList(context: AppContext, runtime: MissionRuntime): voi
           // The report is transmitted by the team whose receiver the player is operating.
           runtime.sim.nominateFix(track.id, context.state.selectedSensorId);
         });
-        root.append(head, detail, fix, nominate);
+        nominate.title = 'Reports the fix for scoring. The report is a transmission by the team you are operating: enemy DF sites that hear it take a bearing on that team.';
+        const actions = document.createElement('div');
+        actions.className = 'track-actions';
+        root.append(head, detail, fix, actions, nominate);
         root.addEventListener('click', () => {
           runtime.state.selectTrack(runtime.state.selectedTrackId === track.id ? null : track.id);
         });
         list.append(root);
-        row = { root, detail, select, fix, nominate };
+        row = { root, detail, select, fix, nominate, actions, actionsKey: '' };
         rows.set(track.id, row);
       }
       row.detail.textContent = trackDetailText(track);
@@ -136,7 +286,18 @@ export function addSignalList(context: AppContext, runtime: MissionRuntime): voi
       row.fix.classList.toggle('is-warning', currentFix !== null && currentFix.crossingAngleDeg < CROSSING_WARNING_DEG);
       row.nominate.hidden = currentFix === null;
       if (row.select.value !== track.identity) row.select.value = track.identity;
-      row.root.classList.toggle('is-selected', runtime.state.selectedTrackId === track.id);
+      const selected = runtime.state.selectedTrackId === track.id;
+      row.root.classList.toggle('is-selected', selected);
+      // The selected track shows who can work on it; rebuilt only when something about that changed.
+      row.actions.hidden = !selected || runtime.state.phase !== 'execute';
+      if (!row.actions.hidden) {
+        const lines = trackTeamActions(track, teamsNow());
+        const key = JSON.stringify(lines);
+        if (key !== row.actionsKey) {
+          row.actionsKey = key;
+          fillActions(row.actions, track.id, lines);
+        }
+      }
     }
   };
 
@@ -144,5 +305,8 @@ export function addSignalList(context: AppContext, runtime: MissionRuntime): voi
   runtime.state.on('trackSelectionChanged', render);
   runtime.state.on('lobsChanged', render);
   runtime.state.on('fixesChanged', render);
+  runtime.state.on('phaseChanged', render);
+  // Who is watching or jamming what changes with the teams' tasks.
+  sim.onTeamsChanged(render);
   render();
 }

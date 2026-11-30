@@ -726,6 +726,9 @@ export class MissionSim {
     const sensor = this.state.getSensor(teamId);
     const status = this.team(teamId);
     if (sensor === undefined || isOut(status)) return false;
+    // A team on the move has its kit packed up: it takes a new destination, nothing else.
+    // (Another task would replace the move and leave it stranded on the way.)
+    if (status.moving && task.kind !== 'move') return false;
     const receiver = this.receiverFor(sensor);
     if (task.kind === 'watch') {
       const track = this.mission.getTrack(task.trackId);

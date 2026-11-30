@@ -98,6 +98,8 @@ export class StatusBar {
   private readonly scaleValue: HTMLElement;
   private readonly seedValue: HTMLElement;
   private readonly sizeValue: HTMLElement;
+  private worldFactsVisible = true;
+  private mapText = { player: '', seed: '', size: '' };
 
   /** @param element  the #status-bar container; its previous content is replaced */
   constructor(readonly element: HTMLElement) {
@@ -172,22 +174,35 @@ export class StatusBar {
     const character = [terrain.archetype, terrain.biome]
       .map((id, index) => (id === undefined ? undefined : (index === 0 ? ARCHETYPE_LABELS : BIOME_LABELS)[id] ?? id))
       .filter((label): label is string => label !== undefined);
-    this.seedValue.textContent =
-      character.length > 0 ? `${terrain.seed} (${character.join(', ')})` : String(terrain.seed);
-    this.sizeValue.textContent =
-      `${terrain.widthCells} × ${terrain.heightCells} cells, ` +
-      `${widthKm.toFixed(2)} × ${heightKm.toFixed(2)} km, ${terrain.cellSizeM} m/cell`;
+    const km = `${widthKm.toFixed(1)} × ${heightKm.toFixed(1)} km`;
+    this.mapText = {
+      player: character.length > 0 ? `${character.join(', ')}, ${km}` : km,
+      seed: character.length > 0 ? `${terrain.seed} (${character.join(', ')})` : String(terrain.seed),
+      size:
+        `${terrain.widthCells} × ${terrain.heightCells} cells, ` +
+        `${widthKm.toFixed(2)} × ${heightKm.toFixed(2)} km, ${terrain.cellSizeM} m/cell`,
+    };
+    this.renderMapInfo();
+  }
+
+  private renderMapInfo(): void {
+    // Playing: what kind of ground and how big. Building a world: the seed and the grid as well.
+    this.seedValue.textContent = this.mapText.seed;
+    this.sizeValue.textContent = this.worldFactsVisible ? this.mapText.size : this.mapText.player;
   }
 
   /**
    * Shows or hides the facts about the generated world (cell index under the pointer,
-   * seed, grid size). They matter when building a scenario, not when playing one.
+   * seed, grid size). They matter when building a scenario, not when playing one;
+   * the kind of ground and the size of the map in km stay.
    */
   setWorldFactsVisible(visible: boolean): void {
-    for (const value of [this.cellValue, this.seedValue, this.sizeValue]) {
+    this.worldFactsVisible = visible;
+    for (const value of [this.cellValue, this.seedValue]) {
       const item = value.parentElement;
       if (item !== null) item.hidden = !visible;
     }
+    this.renderMapInfo();
   }
 
   /** Shows the current zoom as metres per screen pixel. */

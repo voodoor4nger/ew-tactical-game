@@ -356,7 +356,7 @@ export function buildLinkRows(link: LinkResult, context: LinkContext): LinkRow[]
       contributionDb: 0 - link.shadowDb,
       valueText: 'off',
       unit: '',
-      detail: 'switched off (Threat profile section)',
+      detail: 'switched off (sandbox: Threat profile section)',
       tone: 'muted',
     });
   }

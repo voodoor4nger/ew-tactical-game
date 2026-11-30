@@ -7,6 +7,7 @@ const team = (id: string, over: Partial<TrackTeam>): TrackTeam => ({
   id,
   typeId: 'KIT',
   out: false,
+  moving: false,
   hasDf: false,
   jammer: null,
   freqMinMhz: 20,
@@ -57,7 +58,47 @@ describe('the teams offered on a signal row', () => {
     for (const action of [...watch, ...jam]) expect(action.title).toBe(action.blocked);
   });
 
+  it('a team on the move is not offered: its kit is packed up', () => {
+    const { watch, jam } = trackTeamActions(TRACK, [
+      team('S2', { hasDf: true, moving: true, task: { kind: 'move', toXM: 1, toYM: 2 } }),
+      team('S3', { jammer: { spotMhz: 1, barrageMhz: 20 }, moving: true }),
+    ]);
+    expect(watch[0].blocked).toBe('S2 is on the move');
+    expect(jam.map((action) => action.blocked)).toEqual(['S3 is on the move', 'S3 is on the move']);
+  });
+
   it('with nobody fielded there is nothing to offer', () => {
     expect(trackTeamActions(TRACK, [])).toEqual({ watch: [], jam: [] });
+  });
+});
+
+describe('a team on the move in the simulation', () => {
+  it('takes no other task, arrives, and is ready again after setting up', async () => {
+    const { newWorld } = await import('./helpers/missionWorld');
+    const world = newWorld({ enemyDf: null });
+    world.state.addSensor('SWEEP-W', 9720, 10680);
+    world.state.addSensor('VECTOR-DF', 12600, 7320);
+    world.sim.start();
+    world.run(1);
+    const trackId = world.tagEmitter('S1', 'E4');
+    expect(world.sim.setTask('S2', { kind: 'move', toXM: 12600, toYM: 7420 })).toBe(true);
+    world.run(5);
+    // Pressing Watch, Jam, Scan or Idle for it now must not replace the move.
+    expect(world.sim.setTask('S2', { kind: 'watch', trackId })).toBe(false);
+    expect(world.sim.setTask('S2', { kind: 'scan', minMhz: 225, maxMhz: 450 })).toBe(false);
+    expect(world.sim.setTask('S2', { kind: 'idle' })).toBe(false);
+    expect(world.sim.team('S2')).toMatchObject({ moving: true, task: { kind: 'move' } });
+    // A cue that reaches it on the way is turned down the same way.
+    world.sim.sendCue('S1', trackId, ['S2']);
+    world.run(100);
+    const arrived = world.sim.team('S2');
+    expect(arrived.moving).toBe(false);
+    expect(world.state.getSensor('S2')).toMatchObject({ xM: 12600, yM: 7420 });
+    // A new destination while moving is still allowed.
+    expect(world.sim.setTask('S2', { kind: 'move', toXM: 12600, toYM: 7520 })).toBe(true);
+    expect(world.sim.setTask('S2', { kind: 'move', toXM: 12600, toYM: 7620 })).toBe(true);
+    world.run(400);
+    expect(world.sim.team('S2').moving).toBe(false);
+    expect(world.sim.setTask('S2', { kind: 'watch', trackId })).toBe(true);
   });
 });

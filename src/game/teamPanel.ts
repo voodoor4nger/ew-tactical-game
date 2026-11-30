@@ -8,6 +8,7 @@ import { FlightLayer } from '../render/flightLayer';
 import type { FlightDrawSpec } from '../render/flightLayer';
 import { teamColor } from '../render/lobLayer';
 import { mapHeightM, mapWidthM } from '../terrain/sample';
+import { formatAzimuthDeg } from '../ui/sensorPanel';
 import type { AppContext } from '../ui/appContext';
 import type { MissionRuntime } from './missionRuntime';
 import type { TeamTask } from './tasks';
@@ -128,6 +129,7 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
       return;
     }
     disarm();
+    say('');
     armed = { teamId, kind, first: null };
     const sensor = state.getSensor(teamId);
     showPrompt(
@@ -201,7 +203,10 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
           element.value = option.value;
           element.textContent = option.label;
           // Shown while the team moves, never chosen from the list.
-          if (option.value === 'move') element.hidden = true;
+          if (option.value === 'move') {
+            element.hidden = true;
+            element.disabled = true;
+          }
           select.append(element);
         }
         select.addEventListener('change', () => {
@@ -247,7 +252,11 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
           button.dataset.order = kind;
           button.textContent = label;
           button.title = title;
-          button.addEventListener('click', () => arm(sensor.id, kind));
+          button.addEventListener('click', (event) => {
+            // Ordering a team about does not switch the receiver being operated to it.
+            event.stopPropagation();
+            arm(sensor.id, kind);
+          });
           orders.append(button);
           return button;
         };
@@ -266,6 +275,8 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
         row = { root, status, meter, select, orderButtons };
         rows.set(sensor.id, row);
       }
+      // An order waiting for a map click is void once its team is out.
+      if (armed !== null && armed.teamId === sensor.id && isOut(team)) disarm();
       const share = Math.min(1, team.exposure / sim.exposureSettings.threshold);
       // With an enemy DF network the meter shows how close the enemy's fix on the team is to being acted on.
       const found = sim.enemyDf === null ? `exposure ${Math.round(100 * share)}%` : enemyDfText(sim.enemyDfStatus(sensor.id));
@@ -274,7 +285,9 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
         platform === undefined || isOut(team)
           ? ''
           : ` · ${flightText(team.flight)}, ${formatMissionClock(Math.max(0, platform.enduranceS - timeS))} of flight left`;
-      row.status.textContent = `${teamStatusText(team, timeS)} · ${taskText(team.task)}${airborne} · ${found}`;
+      // Where a directional antenna points: the number that goes with the round handle on the marker.
+      const pointing = sim.kitFor(sensor).antenna.kind === 'directional' ? ` · antenna ${formatAzimuthDeg(sensor.azimuthDeg)}` : '';
+      row.status.textContent = `${teamStatusText(team, timeS)} · ${taskText(team.task)}${pointing}${airborne} · ${found}`;
       row.root.classList.toggle('is-targeted', sim.enemyDf !== null && sim.enemyDfStatus(sensor.id).strikeInS !== null && !team.lost);
       row.meter.style.width = `${100 * share}%`;
       row.meter.classList.toggle('is-high', share >= 0.7);
@@ -367,12 +380,20 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
     const track = event === null || !event.insideMap ? null : racetrackBetween(armed.first, { xM: event.xM, yM: event.yM });
     flightLayer.setPreview({ color: teamColor(armed.teamId), first: armed.first, track });
   });
-  window.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || armed === null) return;
-    disarm();
-    cueNote.textContent = '';
-    render();
-  });
+  // In the capture phase, and the key is used up: Escape takes the order back and
+  // leaves the selected team selected.
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key !== 'Escape' || armed === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      disarm();
+      say('');
+      render();
+    },
+    true,
+  );
   context.addDebugProbe('flights', () => ({ armed, ...flightLayer.drawn }));
 
   sim.onTeamsChanged(() => {
@@ -391,12 +412,16 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
   runtime.state.on('phaseChanged', () => {
     disarm();
     renderFlights();
-    cueNote.textContent = '';
+    say('');
     render();
     renderPossible();
     renderEvents();
   });
   runtime.state.on('trackSelectionChanged', render);
   state.on('selectionChanged', render);
+  // The pointing of a directional antenna is shown on its row.
+  state.on('sensorChanged', ({ change }) => {
+    if (change === 'rotate' && runtime.state.phase === 'execute') render();
+  });
   render();
 }

@@ -50,9 +50,10 @@ less. Enemy positions the battalion overruns go off the air.
 
 **Plan.** Buy teams from the kit list (100 points, at most four teams) by choosing a
 receiver and clicking the map; add a mast (+6 m antenna height) per team in the Plan
-section. There is no clock. The *Viewshed* and *Coverage* overlays of the selected
-team are planning aids: coverage colours every cell by the SNR an emitter of the
-chosen threat profile would give that team.
+section. There is no clock. The **Check a site** section under the team list has the
+planning aids for the selected team: *Line of sight* shows what its site can see, and
+*Coverage* colours every cell by how strongly the team would hear the enemy system
+chosen under *Coverage against* (the white line is where it just detects it).
 
 | Kit | Role | Sees at once | Bearings | Cost |
 |---|---|---|---|---|
@@ -94,18 +95,21 @@ spectrum dock under the map is the receiver of the selected team:
 
 The other teams work on tasks (Teams section): scan a band and flag signals, watch a
 track and take a bearing whenever it transmits, or move to a new site (4 km/h, then
-three minutes to set up). *Cue* sends the other DF teams onto the selected track;
+three minutes to set up). The selected signal's row under Signals has a *Watch* and a
+*Jam* line with one button per team that can do it: press to put the team on that
+signal, press again to take it off. *Move* on a team's row, then a click on the map,
+sends it there; the prompt appears on the map and Esc cancels. *Cue* sends the other DF teams onto the selected track;
 the cue arrives after 5 to 15 seconds. Getting three teams onto a voice burst of a
 few seconds is the core skill.
 
 **Jamming.** The brief lists the tasks: *locate* targets (report a fix), and targets
 to *degrade* or *disrupt*, which is done with a jammer team. Tag the target's signal,
-select the track and give the jammer the task *Jam selected track*: *spot* puts all
+select the track and press the jammer's *spot* or *barrage* button on its *Jam* line: *spot* puts all
 its power into 1 MHz around the track, *barrage* spreads it over 20 MHz (for
 hoppers, at 13 dB less power density). What counts is the jamming power that
 arrives at the target station compared with the signal that station is listening
 to, so the jammer needs a good path to where the target is: find it first, check
-the viewshed, turn a `LANCE-J` towards it. The Objectives section shows the effect
+its line of sight, turn a `LANCE-J` towards it. The Objectives section shows the effect
 right now (none, link degraded, link disrupted) and the time earned; an objective
 is met when the effect has been held for its total time. Jamming has a price: the
 jammer is on the air all the time, so the enemy's direction finders fix it within
@@ -121,8 +125,8 @@ cannot from behind a ridge. It flies anywhere on the map at 95 km/h, across the 
 and it works all the way: flying is not a task, so the drone keeps scanning, watching
 a track or jamming while it is in the air, and its spectrum display stays live.
 
-Two orders in its task list steer it. *Fly to a point* (one click on the map) sends it
-there, where it holds. *Fly a racetrack* (two clicks: the two ends) puts it on a
+Two buttons on its row in the Teams list steer it. *Fly to* (one click on the map) sends
+it there, where it holds. *Racetrack* (two clicks: the two ends) puts it on a
 racetrack between them, with 150 m turns round each end; the track follows the pointer
 while you draw it, Esc cancels, the same spot twice gives a circular orbit, and ends
 drawn at the map edge are moved in. The drone joins at the nearest point of the track
@@ -295,7 +299,7 @@ the same mission.
 
 ## Missions
 
-The **Missions** button in the top bar lists the missions. Each is played on its own
+*Menu*, then **Missions**, in the top bar lists the missions. Each is played on its own
 map and has its own address, so a mission can be shared as a link
 (`?mission=coastal-raid`).
 
@@ -344,9 +348,10 @@ also picks one of six landforms and, independently, one of four biomes:
 | Open steppe | Very little forest, long open sight lines |
 | Settled farmland | Less forest, about twice the built-up area |
 
-The **Terrain** section of the sidebar has the seed box plus *Landform* and *Biome*
-selectors ("From seed" by default) to force either; the status bar shows what the
-current map is. Land cover (open, light woodland, dense forest, water, built-up) is
+With the sandbox on (*Menu*, *Sandbox*, while planning) the **Terrain** section of the
+sidebar has the seed box plus *Landform* and *Biome* selectors ("From seed" by default)
+to force either. The status bar always shows the kind of ground and the size of the
+map; with the sandbox on also the seed and the grid. Land cover (open, light woodland, dense forest, water, built-up) is
 derived from elevation, slope and noise. Enemy emitters are placed by rules (on
 land, inside dense forest, in a terrain-masked hollow), so the scenario adapts to
 another map, but it is balanced for the default one.

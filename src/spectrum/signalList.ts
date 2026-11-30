@@ -20,6 +20,8 @@ export interface TrackTeam {
   readonly typeId: string;
   /** Lost, or a drone that has landed. */
   readonly out: boolean;
+  /** A ground team on the move: its kit is packed up. */
+  readonly moving: boolean;
   readonly hasDf: boolean;
   /** Bandwidths of the team's jammer (MHz), or null without one. */
   readonly jammer: { readonly spotMhz: number; readonly barrageMhz: number } | null;
@@ -53,7 +55,7 @@ export function trackTeamActions(
   const jam: TrackTeamAction[] = [];
   for (const team of teams) {
     const inBand = track.freqMhz >= team.freqMinMhz && track.freqMhz <= team.freqMaxMhz;
-    const gone = team.out ? `${team.id} is out of the mission` : null;
+    const gone = team.out ? `${team.id} is out of the mission` : team.moving ? `${team.id} is on the move` : null;
     if (team.hasDf) {
       const active = team.task.kind === 'watch' && team.task.trackId === track.id;
       const blocked = gone ?? (inBand ? null : `${team.typeId} does not cover ${track.freqMhz.toFixed(1)} MHz`);
@@ -153,6 +155,7 @@ export function addSignalList(context: AppContext, runtime: MissionRuntime): voi
         id: sensor.id,
         typeId: sensor.typeId,
         out: isOut(status),
+        moving: status.moving,
         hasDf: receiver.df !== 'none',
         jammer: jammer === undefined ? null : { spotMhz: jammer.spotBandwidthMhz, barrageMhz: jammer.barrageBandwidthMhz },
         freqMinMhz: receiver.freqMinMhz,
@@ -295,7 +298,15 @@ export function addSignalList(context: AppContext, runtime: MissionRuntime): voi
         const key = JSON.stringify(lines);
         if (key !== row.actionsKey) {
           row.actionsKey = key;
+          // Rebuilding replaces the buttons: keep the keyboard focus on the one that was pressed.
+          const focused = document.activeElement instanceof HTMLElement && row.actions.contains(document.activeElement) ? document.activeElement : null;
+          const focusKey = focused === null ? null : `${focused.dataset.teamId}|${focused.dataset.task}`;
           fillActions(row.actions, track.id, lines);
+          if (focusKey !== null) {
+            for (const chip of row.actions.querySelectorAll<HTMLButtonElement>('.track-chip')) {
+              if (`${chip.dataset.teamId}|${chip.dataset.task}` === focusKey && !chip.disabled) chip.focus();
+            }
+          }
         }
       }
     }

@@ -120,11 +120,17 @@ export function addTimeControls(
   confirmNo.id = 'top-bar-confirm-no';
   confirmBox.append(confirmText, confirmYes, confirmNo);
   let confirmed: (() => void) | null = null;
+  /** The button that raised the question: the keyboard focus goes back to it. */
+  let confirmOpener: HTMLElement | null = null;
   const closeConfirm = (): void => {
+    const hadFocus = document.activeElement instanceof Node && confirmBox.contains(document.activeElement);
     confirmBox.hidden = true;
     confirmed = null;
+    if (hadFocus && confirmOpener !== null && confirmOpener.isConnected) confirmOpener.focus();
+    confirmOpener = null;
   };
-  const askFirst = (question: string, yesLabel: string, run: () => void): void => {
+  const askFirst = (question: string, yesLabel: string, run: () => void, opener: HTMLElement): void => {
+    confirmOpener = opener;
     confirmText.textContent = question;
     confirmYes.textContent = yesLabel;
     confirmed = run;
@@ -185,7 +191,7 @@ export function addTimeControls(
     if (current === 'brief') screens.showBrief();
     else if (current === 'plan') runtime.startMission();
     else if (current === 'execute') {
-      askFirst('End the mission now and go to the debrief?', 'End mission', () => runtime.sim.end());
+      askFirst('End the mission now and go to the debrief?', 'End mission', () => runtime.sim.end(), action);
       return;
     } else screens.showDebrief();
     refresh();
@@ -200,7 +206,7 @@ export function addTimeControls(
     fromMenu(() => {
       // After the debrief there is nothing left to lose; mid-mission there is.
       if (runtime.state.phase === 'execute') {
-        askFirst('Go back to planning? The mission restarts and what you have found is lost.', 'Restart', () => runtime.backToPlan());
+        askFirst('Go back to planning? The mission restarts and what you have found is lost.', 'Restart', () => runtime.backToPlan(), menuButton);
       } else {
         runtime.backToPlan();
       }
@@ -219,11 +225,19 @@ export function addTimeControls(
     if (!menu.contains(event.target)) setMenuOpen(false);
     if (!confirmBox.hidden && !confirmBox.contains(event.target) && event.target !== action && !menu.contains(event.target)) closeConfirm();
   });
-  window.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return;
-    setMenuOpen(false);
-    closeConfirm();
-  });
+  // In the capture phase, and the key is used up: Escape closes the topmost thing only
+  // (it would otherwise also clear the selected team, see src/ui/sensorPanel.ts).
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key !== 'Escape' || (menuItems.hidden && confirmBox.hidden)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!confirmBox.hidden) closeConfirm();
+      else setMenuOpen(false);
+    },
+    true,
+  );
 
   runtime.engine.onTick(refresh);
   runtime.onRebuilt(refresh);

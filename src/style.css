@@ -1261,9 +1261,48 @@ body {
 .top-bar-label { color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.08em; font-size: 10px; }
 .top-bar-clock { color: var(--color-accent); font-size: 16px; font-weight: 600; }
 .top-bar-length { color: var(--color-text-faint); }
-.top-bar-speeds { display: flex; gap: var(--space-1); margin-left: auto; }
+.top-bar-speeds { display: flex; gap: var(--space-1); margin-left: var(--space-2); }
+.top-bar-speeds[hidden] { display: none; }
+.top-bar-group { display: flex; align-items: center; gap: var(--space-2); }
+.top-bar-time { margin-left: var(--space-4, 16px); }
+.top-bar-reference { margin-left: auto; }
+.top-bar-hint { color: var(--color-text-muted); font-size: 11px; }
+.top-bar-menu { position: relative; }
+.top-bar-menu-items {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 190px;
+  padding: var(--space-2);
+  background: var(--color-panel);
+  border: 1px solid var(--color-border-strong);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+.top-bar-menu-items[hidden] { display: none; }
+.top-bar-menu-items .btn { width: 100%; text-align: left; }
+#top-bar { position: relative; }
+.top-bar-confirm {
+  position: absolute;
+  left: var(--space-3);
+  top: calc(100% + 4px);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-panel);
+  border: 1px solid var(--color-warning);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+.top-bar-confirm[hidden] { display: none; }
+.top-bar-confirm-yes { border-color: var(--color-danger); color: var(--color-danger); }
 .top-bar-speed { padding: 2px 10px; }
-.top-bar-speed.is-active { background: var(--color-accent); color: var(--color-accent-contrast); border-color: var(--color-accent); }
+/* The running speed is marked, not filled: the one filled button in the bar is the step forward. */
+.top-bar-speed.is-active { background: transparent; color: var(--color-accent); border-color: var(--color-accent); }
 
 /* --- Spectrum dock ---------------------------------------------------------- */
 .spectrum-dock {

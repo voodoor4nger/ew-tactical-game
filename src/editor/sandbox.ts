@@ -66,9 +66,15 @@ export function nextId(existing: readonly string[], prefix: string): string {
   return `${prefix}${number}`;
 }
 
-export function addSandbox(context: AppContext, runtime: MissionRuntime, draft: ScenarioDraft, mainElement: HTMLElement): void {
+export function addSandbox(
+  context: AppContext,
+  runtime: MissionRuntime,
+  draft: ScenarioDraft,
+  mainElement: HTMLElement,
+): { readonly enabled: boolean; onChanged(listener: () => void): void } {
   const { state, data } = context;
   let enabled = false;
+  const changeListeners: Array<() => void> = [];
   /** 'E:<id>' or 'C:<id>' */
   let selected: string | null = null;
   let moveArmed = false;
@@ -77,7 +83,11 @@ export function addSandbox(context: AppContext, runtime: MissionRuntime, draft: 
   const toggle = make('button', 'btn top-bar-link', 'Sandbox');
   toggle.type = 'button';
   toggle.id = 'sandbox-toggle';
-  mainElement.querySelector('#top-bar')?.insertBefore(toggle, mainElement.querySelector('#top-bar .top-bar-speeds'));
+  toggle.addEventListener('click', () => {
+    const items = mainElement.querySelector<HTMLElement>('#top-bar-menu-items');
+    if (items !== null) items.hidden = true;
+  });
+  mainElement.querySelector('#top-bar-menu-items')?.append(toggle);
 
   // --- sidebar section ---------------------------------------------------------------
   const section = context.sidebar.addSection('sandbox', 'Sandbox: scenario editor', 'plan');
@@ -407,7 +417,10 @@ export function addSandbox(context: AppContext, runtime: MissionRuntime, draft: 
     state.setAutoDetectEnabled(enabled);
     if (!enabled && runtime.state.phase !== 'debrief') state.setGroundTruthEnabled(false);
     if (!enabled) moveArmed = false;
+    // The switch sits in the menu: show on the menu button that the sandbox is on.
+    mainElement.querySelector('#top-bar-menu')?.classList.toggle('is-active', enabled);
     renderAll();
+    for (const listener of changeListeners) listener();
   };
   toggle.addEventListener('click', () => {
     enabled = !enabled;
@@ -435,4 +448,12 @@ export function addSandbox(context: AppContext, runtime: MissionRuntime, draft: 
     })(),
     serialize: () => serializeScenarioBundle(draft.bundle),
   }));
+  return {
+    get enabled(): boolean {
+      return enabled;
+    },
+    onChanged(listener: () => void): void {
+      changeListeners.push(listener);
+    },
+  };
 }

@@ -179,6 +179,17 @@ export class StatusBar {
       `${widthKm.toFixed(2)} × ${heightKm.toFixed(2)} km, ${terrain.cellSizeM} m/cell`;
   }
 
+  /**
+   * Shows or hides the facts about the generated world (cell index under the pointer,
+   * seed, grid size). They matter when building a scenario, not when playing one.
+   */
+  setWorldFactsVisible(visible: boolean): void {
+    for (const value of [this.cellValue, this.seedValue, this.sizeValue]) {
+      const item = value.parentElement;
+      if (item !== null) item.hidden = !visible;
+    }
+  }
+
   /** Shows the current zoom as metres per screen pixel. */
   setScale(metresPerPx: number): void {
     this.scaleValue.textContent = `${metresPerPx.toFixed(1)} m/px`;

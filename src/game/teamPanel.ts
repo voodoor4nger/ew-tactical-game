@@ -60,6 +60,9 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
     },
   });
   const cueNote = section.addNote('');
+  // The planning list with this hint is not shown during the mission.
+  const turnNote = section.addNote('Directional antenna: drag the round handle on the team\'s marker to turn it at the target.');
+  turnNote.id = 'team-turn-note';
   const possibleTitle = section.addNote('Possible signals (from scanning teams):');
   const possibleList = document.createElement('div');
   possibleList.className = 'possible-list';
@@ -227,6 +230,7 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
       }
       row.select.disabled = isOut(team) || team.moving;
     }
+    turnNote.hidden = !state.sensors.some((sensor) => sim.kitFor(sensor).antenna.kind === 'directional' && !isOut(sim.team(sensor.id)));
     const track = runtime.state.selectedTrack;
     cueButton.setDisabled(state.selectedSensorId === null || track === null);
     possibleTitle.hidden = sim.possibleSignals.length === 0;

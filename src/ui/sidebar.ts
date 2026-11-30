@@ -420,6 +420,16 @@ export class Sidebar {
     return section;
   }
 
+  /**
+   * Puts the sections in the given order, top to bottom. Sections that are not
+   * named keep their relative order after the named ones; unknown ids are skipped.
+   */
+  orderSections(ids: readonly string[]): void {
+    const named = ids.map((id) => this.sections.get(id)).filter((section): section is SidebarSection => section !== undefined);
+    const rest = [...this.sections.values()].filter((section) => !named.includes(section));
+    this.sectionsElement.append(...[...named, ...rest].map((section) => section.element));
+  }
+
   getSection(id: string): SidebarSection | undefined {
     return this.sections.get(id);
   }

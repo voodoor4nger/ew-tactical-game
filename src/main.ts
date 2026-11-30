@@ -38,6 +38,7 @@ import { GameState } from './ui/gameState';
 import { addLinkInspector } from './ui/linkInspector';
 import { addMapSection, addTerrainSection } from './ui/mapControls';
 import { addOverlayFeature } from './ui/overlayPanel';
+import { addPhaseLayout } from './ui/phaseLayout';
 import { addSensorFeature } from './ui/sensorPanel';
 import { Sidebar } from './ui/sidebar';
 import { StatusBar, connectStatusBar } from './ui/statusBar';
@@ -179,7 +180,7 @@ async function start(): Promise<void> {
   });
   context.addDebugProbe('score', () => mission.sim.score(threatCards));
   context.addDebugProbe('screens', () => screens);
-  addSandbox(context, mission, draft, mainElement);
+  const sandbox = addSandbox(context, mission, draft, mainElement);
   addSpectrumFeature(context, mission, mainElement);
 
   sidebar.setTitle('EW Tactical', data.scenario.name);
@@ -187,19 +188,17 @@ async function start(): Promise<void> {
   addPlanPanel(context, mission);
   addDetectionFeature(context);
   addLinkInspector(context);
-  addThreatFeature(context);
+  const threatSection = addThreatFeature(context);
   addSignalList(context, mission);
   addTeamPanel(context, mission);
   addObjectivesPanel(context, mission, threatCards);
   addLobFeature(context, mission);
   addOverlayFeature(context);
   addMapSection(context);
-  // Planning aids (viewshed, coverage) are for the plan phase only.
-  mission.state.on('phaseChanged', (phase) => {
-    sidebar.getSection('overlay')?.setVisible(phase === 'plan' || phase === 'brief');
-  });
   addTerrainSection(context);
   connectStatusBar(context);
+  // Each phase shows its own sections; world-building tools show with the sandbox.
+  addPhaseLayout(context, mission, sandbox, threatSection);
 
   // Announce the initial terrain through the same path a regeneration takes.
   context.setTerrain(terrain);

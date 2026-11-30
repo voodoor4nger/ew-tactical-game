@@ -54,8 +54,8 @@ export function threatReadoutRows(threat: ThreatType): readonly (readonly [capti
   ];
 }
 
-/** Adds the "Threat profile" section. */
-export function addThreatFeature(context: AppContext): void {
+/** Adds the "Threat profile" section. Returns the switch for its link-model controls (shadowing). */
+export function addThreatFeature(context: AppContext): { setLinkModelControlsVisible(visible: boolean): void } {
   const { state } = context;
   const section = context.sidebar.addSection('threat', 'Threat profile');
   const threats = state.threatTypes;
@@ -97,7 +97,7 @@ export function addThreatFeature(context: AppContext): void {
     checked: state.shadowingEnabled,
     onChange: (checked) => state.setShadowingEnabled(checked),
   });
-  section.addNote(
+  const shadowingNote = section.addNote(
     'Deterministic per link (same cells and band, same value), so it never flickers. On the heatmap it looks like speckle.',
   );
 
@@ -109,4 +109,10 @@ export function addThreatFeature(context: AppContext): void {
     shadowing.value = enabled;
   });
   renderReadout();
+  return {
+    setLinkModelControlsVisible(visible: boolean): void {
+      shadowing.element.hidden = !visible;
+      shadowingNote.hidden = !visible;
+    },
+  };
 }

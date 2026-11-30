@@ -107,14 +107,14 @@ export function createCoverageLegend(): CoverageLegend {
   return {
     element,
     update(info: CoverageLegendInfo): void {
-      title.textContent = `SNR (dB) at ${info.sensorId} for ${info.threatId}, clamped to the bar`;
+      title.textContent = `How strongly ${info.sensorId} would hear ${info.threatId} from each point (signal over noise, dB)`;
       const percent = legendPositionPercent(info.snrReqDb);
       marker.style.left = `${percent}%`;
       marker.dataset.snrReqDb = String(info.snrReqDb);
       marker.title = `Pd = 0.5 at ${info.snrReqDb} dB`;
       captionText.textContent =
-        `Pd = 0.5 contour: SNR ${info.snrReqDb} dB, the required SNR of ${info.sensorTypeId}. ` +
-        'Pd > 0.5 on its brighter side.' +
+        `White line: where ${info.sensorTypeId} just detects it (${info.snrReqDb} dB). ` +
+        'On the brighter side it is detected more often than not.' +
         (info.shadowingEnabled
           ? ' With shadowing on, the line follows the median SNR (shadowing left out); the colours include it.'
           : '');

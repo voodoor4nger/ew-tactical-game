@@ -188,7 +188,7 @@ async function start(): Promise<void> {
   addPlanPanel(context, mission);
   addDetectionFeature(context);
   addLinkInspector(context);
-  const threatSection = addThreatFeature(context);
+  addThreatFeature(context);
   addSignalList(context, mission);
   addTeamPanel(context, mission);
   addObjectivesPanel(context, mission, threatCards);
@@ -198,7 +198,7 @@ async function start(): Promise<void> {
   addTerrainSection(context);
   connectStatusBar(context);
   // Each phase shows its own sections; world-building tools show with the sandbox.
-  addPhaseLayout(context, mission, sandbox, threatSection);
+  addPhaseLayout(context, mission, sandbox);
 
   // Announce the initial terrain through the same path a regeneration takes.
   context.setTerrain(terrain);

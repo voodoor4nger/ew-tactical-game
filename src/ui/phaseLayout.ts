@@ -33,7 +33,8 @@ export const PHASED_SECTIONS: readonly string[] = ['plan', 'sensors', 'overlay',
 /** The phased sections that are visible in a phase, with the sandbox on or off. */
 export function visibleSections(phase: MissionPhase, sandboxOn: boolean): ReadonlySet<string> {
   if (phase === 'brief' || phase === 'plan') {
-    return new Set(['plan', 'sensors', 'overlay', 'threat', 'map', ...(sandboxOn ? ['terrain'] : [])]);
+    // The link-budget figures of a threat profile and the terrain generator are sandbox tools.
+    return new Set(['plan', 'sensors', 'overlay', 'map', ...(sandboxOn ? ['threat', 'terrain'] : [])]);
   }
   // Mission and debrief: the tagged signals; the force is fixed and the planning aids are off.
   return new Set(['signals', 'map']);
@@ -44,18 +45,11 @@ export interface SandboxSwitch {
   onChanged(listener: () => void): void;
 }
 
-/** What the layout switches besides whole sections. */
-export interface ExpertParts {
-  /** Controls of the link model in the threat section (shadowing). */
-  setLinkModelControlsVisible(visible: boolean): void;
-}
-
-export function addPhaseLayout(context: AppContext, runtime: MissionRuntime, sandbox: SandboxSwitch, parts: ExpertParts): void {
+export function addPhaseLayout(context: AppContext, runtime: MissionRuntime, sandbox: SandboxSwitch): void {
   context.sidebar.orderSections(SECTION_ORDER);
   const apply = (): void => {
     const visible = visibleSections(runtime.state.phase, sandbox.enabled);
     for (const id of PHASED_SECTIONS) context.sidebar.getSection(id)?.setVisible(visible.has(id));
-    parts.setLinkModelControlsVisible(sandbox.enabled);
     // Seed, cell index and grid size are facts about the generated world, not about the mission.
     context.statusBar.setWorldFactsVisible(sandbox.enabled);
   };

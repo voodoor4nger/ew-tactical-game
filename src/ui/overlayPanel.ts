@@ -50,11 +50,11 @@ import { formatFreqMhz } from './threatPanel';
 
 const OVERLAY_OPTIONS: readonly ChoiceOption<OverlayMode>[] = [
   { value: 'none', label: 'Off' },
-  { value: 'viewshed', label: 'Viewshed', title: 'Line of sight from the selected sensor to a target of the height below' },
+  { value: 'viewshed', label: 'Line of sight', title: 'Where the selected team has a clear line to a target of the height below' },
   {
     value: 'coverage',
     label: 'Coverage',
-    title: 'SNR at the selected sensor if the chosen threat profile transmitted from each cell',
+    title: 'Where the selected team would hear the chosen enemy system: the signal-to-noise ratio it would get from each point of the map',
   },
 ];
 
@@ -146,7 +146,9 @@ export function addOverlayFeature(context: AppContext): void {
   pdContour.pixelRatio = context.pixi.renderer.resolution;
 
   // --- sidebar ----------------------------------------------------------------
-  const section = context.sidebar.addSection('overlay', 'Overlay');
+  const section = context.sidebar.addSection('overlay', 'Check a site');
+  const lead = section.addNote('Select a team, then see what its site is worth:');
+  lead.id = 'site-check-lead';
   const modeControl = section.addRadioGroup<OverlayMode>({
     id: 'overlay-mode',
     options: OVERLAY_OPTIONS,
@@ -164,10 +166,25 @@ export function addOverlayFeature(context: AppContext): void {
     unit: 'm',
     onChange: (heightM) => state.setTargetHeightM(heightM),
   });
+  // The enemy system the coverage is worked out for, next to the switch that uses it.
+  const threatControl = section.addSelect<string>({
+    id: 'coverage-threat-select',
+    label: 'Coverage against',
+    title: 'The enemy system (from the threat cards) the coverage assumes at every point of the map',
+    options: state.threatTypes.map((threat) => ({ value: threat.id, label: threat.id, title: threat.description })),
+    value: state.threatProfileId ?? '',
+    onChange: (threatId) => state.setThreatProfile(threatId),
+  });
+  /** Each mode shows only the setting it uses. */
+  const showModeControls = (): void => {
+    heightControl.element.hidden = state.overlayMode !== 'viewshed';
+    threatControl.element.hidden = state.overlayMode !== 'coverage';
+  };
+  showModeControls();
   const statusNote = section.addNote('');
   statusNote.id = 'overlay-status';
   statusNote.classList.add('overlay-status');
-  statusNote.title = 'Overlay job: resolution reached, worker time, and the share of the map that is visible (viewshed) or has Pd > 0.5 (coverage)';
+  statusNote.title = 'The share of the map the team has a line of sight to, or over which it would detect the system (probability of detection above one half)';
   const legend = createCoverageLegend();
   section.addElement(legend.element);
 
@@ -279,9 +296,6 @@ export function addOverlayFeature(context: AppContext): void {
     if (updateLog.length > UPDATE_LOG_LENGTH) updateLog.shift();
   };
 
-  const sizeText = (info: SimUpdateInfo): string =>
-    `${Math.ceil(info.widthCells / info.stride)} × ${Math.ceil(info.heightCells / info.stride)}`;
-
   const requestViewshed = (sensor: Readonly<PlacedSensor>): void => {
     const token = requestToken;
     const request = {
@@ -304,7 +318,7 @@ export function addOverlayFeature(context: AppContext): void {
             show(raster, viewshedToRgba, info);
             // A superseded job only delivers its coarse picture; the newest job reports progress.
             if (!info.superseded) {
-              setStatus('refining', `viewshed ${requestedSensorId}: ${sizeText(info)}, ${Math.round(info.progress * 100)}%`);
+              setStatus('refining', `${viewshedLabel(requestedSensorId)}: refining, ${Math.round(info.progress * 100)}%`);
             }
             showHover();
           },
@@ -312,29 +326,28 @@ export function addOverlayFeature(context: AppContext): void {
             // A newer request was made while this job's last message was on its way.
             if (token !== requestToken) return;
             lastElapsedMs = info.elapsedMs;
-            const terrain = context.terrain;
             const visiblePercent =
               viewshedRaster === null ? 0 : (100 * countVisibleCells(viewshedRaster)) / viewshedRaster.length;
             setStatus(
               'done',
-              `viewshed ${requestedSensorId}: ${terrain.widthCells} × ${terrain.heightCells}, ` +
-                `${Math.round(info.elapsedMs)} ms, ${visiblePercent.toFixed(1)}% visible`,
+              `${viewshedLabel(requestedSensorId)}: ${visiblePercent.toFixed(1)}% of the map`,
             );
           },
           onError: (message) => {
-            if (token === requestToken) setStatus('error', `viewshed failed: ${message}`);
+            if (token === requestToken) setStatus('error', `Line of sight failed: ${message}`);
           },
         });
       },
       () => {
-        if (token === requestToken) setStatus('error', 'viewshed unavailable: the sim worker did not start');
+        if (token === requestToken) setStatus('error', 'Line of sight unavailable: the sim worker did not start');
       },
     );
   };
 
   /** "coverage S1 · MAGPIE-3": the first line of the coverage status. */
   const coverageLabel = (subjectSensorId: string, threat: ThreatType): string =>
-    `coverage ${subjectSensorId} · ${threat.id}`;
+    `Where ${subjectSensorId} hears ${threat.id}`;
+  const viewshedLabel = (subjectSensorId: string): string => `Line of sight from ${subjectSensorId}`;
 
   /**
    * The Pd = 0.5 isoline on the lattice of the pass that just completed.
@@ -393,28 +406,26 @@ export function addOverlayFeature(context: AppContext): void {
             }
             if (!info.superseded) {
               pdShare = null;
-              setStatus('refining', `${label}\n${sizeText(info)}, ${Math.round(info.progress * 100)}%`);
+              setStatus('refining', `${label}: refining, ${Math.round(info.progress * 100)}%`);
             }
             showHover();
           },
           onDone: (info: SimDoneInfo) => {
             if (token !== requestToken) return;
             lastElapsedMs = info.elapsedMs;
-            const terrain = context.terrain;
             pdShare = coverageRaster === null ? 0 : fractionAbove(coverageRaster, snrReqDb);
             setStatus(
               'done',
-              `${label}\n${terrain.widthCells} × ${terrain.heightCells}, ${Math.round(info.elapsedMs)} ms, ` +
-                `Pd > 0.5: ${(100 * pdShare).toFixed(1)}%`,
+              `${label}: detected over ${(100 * pdShare).toFixed(1)}% of the map`,
             );
           },
           onError: (message) => {
-            if (token === requestToken) setStatus('error', `coverage failed: ${message}`);
+            if (token === requestToken) setStatus('error', `Coverage failed: ${message}`);
           },
         });
       },
       () => {
-        if (token === requestToken) setStatus('error', 'coverage unavailable: the sim worker did not start');
+        if (token === requestToken) setStatus('error', 'Coverage unavailable: the sim worker did not start');
       },
     );
   };
@@ -447,7 +458,7 @@ export function addOverlayFeature(context: AppContext): void {
       return;
     }
     if (sensor === null) {
-      stop('no-sensor', `Select a sensor to see its ${mode}.`);
+      stop('no-sensor', mode === 'viewshed' ? 'Select a team to see its line of sight.' : 'Select a team to see its coverage.');
       return;
     }
     const sensorType = state.sensorTypeOf(sensor.id);
@@ -467,7 +478,7 @@ export function addOverlayFeature(context: AppContext): void {
       sim.cancel(activeKind);
       activeKind = null;
     }
-    const label = subject === null ? `viewshed ${sensor.id}` : coverageLabel(sensor.id, subject.threat);
+    const label = subject === null ? viewshedLabel(sensor.id) : coverageLabel(sensor.id, subject.threat);
     if (sensor.id !== sensorId || mode !== pictureKind) {
       // Another sensor's or another kind's picture would be misleading; the same sensor's stays
       // until the new one arrives.
@@ -497,6 +508,7 @@ export function addOverlayFeature(context: AppContext): void {
   };
 
   state.on('overlayModeChanged', (mode) => {
+    showModeControls();
     modeControl.value = mode;
     refresh();
   });
@@ -510,7 +522,8 @@ export function addOverlayFeature(context: AppContext): void {
     // A viewshed does not depend on the antenna's azimuth; the coverage of a directional antenna does.
     if (change === 'move' || state.overlayMode === 'coverage') refresh();
   });
-  state.on('threatProfileChanged', () => {
+  state.on('threatProfileChanged', (threatId) => {
+    threatControl.value = threatId;
     if (state.overlayMode === 'coverage') refresh();
   });
   state.on('shadowingChanged', () => {

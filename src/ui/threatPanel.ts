@@ -54,8 +54,12 @@ export function threatReadoutRows(threat: ThreatType): readonly (readonly [capti
   ];
 }
 
-/** Adds the "Threat profile" section. Returns the switch for its link-model controls (shadowing). */
-export function addThreatFeature(context: AppContext): { setLinkModelControlsVisible(visible: boolean): void } {
+/**
+ * Adds the "Threat profile" section: the figures of a threat type that enter the link
+ * budget, and the shadowing switch. A sandbox tool (see src/ui/phaseLayout.ts); the
+ * player chooses the threat for a coverage check in the "Check a site" section.
+ */
+export function addThreatFeature(context: AppContext): void {
   const { state } = context;
   const section = context.sidebar.addSection('threat', 'Threat profile');
   const threats = state.threatTypes;
@@ -97,7 +101,7 @@ export function addThreatFeature(context: AppContext): { setLinkModelControlsVis
     checked: state.shadowingEnabled,
     onChange: (checked) => state.setShadowingEnabled(checked),
   });
-  const shadowingNote = section.addNote(
+  section.addNote(
     'Deterministic per link (same cells and band, same value), so it never flickers. On the heatmap it looks like speckle.',
   );
 
@@ -109,10 +113,4 @@ export function addThreatFeature(context: AppContext): { setLinkModelControlsVis
     shadowing.value = enabled;
   });
   renderReadout();
-  return {
-    setLinkModelControlsVisible(visible: boolean): void {
-      shadowing.element.hidden = !visible;
-      shadowingNote.hidden = !visible;
-    },
-  };
 }

@@ -93,6 +93,24 @@ export function missionAddress(entry: MissionEntry, pathname: string): string {
   return entry.file === null ? pathname : `${pathname}?mission=${encodeURIComponent(entry.id)}`;
 }
 
+/**
+ * The mission in five steps, for the first screen of the brief: a heading and one
+ * sentence each. `hasFlot`: teams are held to the friendly side of a front line.
+ * `jamTasks`: the mission has links to degrade or disrupt.
+ */
+export function briefSteps(hasFlot: boolean, jamTasks: boolean): ReadonlyArray<readonly [head: string, detail: string]> {
+  return [
+    ['Plan', `Buy teams within your points and click the map to place them${hasFlot ? ', on your side of the blue line (the FLOT)' : ''}. High ground with a view of the enemy hears more.`],
+    ['Start', 'Start the mission. Click a team to operate its receiver; the others work on the tasks you give them.'],
+    ['Find', 'Look for a signal in the bands the threat cards name. Click its peak on the spectrum and press Tag signal.'],
+    ['Fix', 'Get bearings on it from two teams in different places. Where the bearings cross is the fix; the wider the crossing, the tighter it is.'],
+    [
+      jamTasks ? 'Report and jam' : 'Report',
+      `Nominate the fix to report it: that is what scores${jamTasks ? '. Then put a jammer where it has a clear path to the links you are to degrade or disrupt' : ''}. Every transmission, and every jammer, can give a team away.`,
+    ],
+  ];
+}
+
 export interface MissionScreens {
   showMissions(): void;
   showBrief(): void;
@@ -191,42 +209,95 @@ export function addMissionScreens(
     footer.append(button('Close', close));
   };
 
+  /**
+   * Tabs inside the modal body: one panel shown at a time. Every panel stays in the
+   * document, so nothing a tab holds is lost by looking at another.
+   */
+  const tabs = (entries: ReadonlyArray<{ id: string; label: string; panel: HTMLElement }>): void => {
+    const strip = make('div', 'modal-tabs');
+    strip.setAttribute('role', 'tablist');
+    const buttons = entries.map((entry, index) => {
+      const tab = make('button', 'btn modal-tab', entry.label);
+      tab.type = 'button';
+      tab.id = `brief-tab-${entry.id}`;
+      tab.setAttribute('role', 'tab');
+      entry.panel.id = `brief-panel-${entry.id}`;
+      entry.panel.setAttribute('role', 'tabpanel');
+      tab.addEventListener('click', () => select(index));
+      return tab;
+    });
+    const select = (chosen: number): void => {
+      entries.forEach((entry, index) => {
+        entry.panel.hidden = index !== chosen;
+        buttons[index].classList.toggle('is-active', index === chosen);
+        buttons[index].setAttribute('aria-selected', index === chosen ? 'true' : 'false');
+      });
+      body.scrollTop = 0;
+    };
+    strip.append(...buttons);
+    body.append(strip, ...entries.map((entry) => entry.panel));
+    select(0);
+  };
+
   const showBrief = (): void => {
     const { settings } = runtime;
     const operation = settings.operation;
     open(operation?.name ?? context.data.scenario.name);
-    if (settings.briefing !== undefined) body.append(make('p', 'modal-text modal-lead', settings.briefing));
-    {
-      // The task list: what to locate, what to degrade or disrupt.
-      const emitters = runtime.sim.emitters.filter((emitter) => emitter.side === 'enemy');
-      const threatOf = (emitterId: string): string | null => emitters.find((emitter) => emitter.id === emitterId)?.threatId ?? null;
-      const lines = objectiveLines(
-        settings.objectives,
-        emitters.map((emitter) => emitter.id),
-        (emitterId) => cards.find((card) => card.threatId === threatOf(emitterId))?.name ?? threatOf(emitterId) ?? 'unknown system',
-        (emitterId) => threatPriority(cards, threatOf(emitterId)),
+
+    // --- Mission: what to do, the situation, how a mission goes, the force ---------------
+    const missionPanel = make('div', 'modal-tab-panel');
+    const emitters = runtime.sim.emitters.filter((emitter) => emitter.side === 'enemy');
+    const threatOf = (emitterId: string): string | null => emitters.find((emitter) => emitter.id === emitterId)?.threatId ?? null;
+    const lines = objectiveLines(
+      settings.objectives,
+      emitters.map((emitter) => emitter.id),
+      (emitterId) => cards.find((card) => card.threatId === threatOf(emitterId))?.name ?? threatOf(emitterId) ?? 'unknown system',
+      (emitterId) => threatPriority(cards, threatOf(emitterId)),
+    );
+    const jamTasks = lines.some((line) => !line.startsWith('Locate'));
+    if (lines.length > 0) {
+      const tasks = make('section', 'modal-section');
+      tasks.id = 'brief-tasks';
+      tasks.append(make('h3', 'modal-subtitle', 'Your tasks'));
+      const taskList = make('ul', 'modal-list modal-tasks');
+      for (const line of lines) taskList.append(make('li', '', line));
+      tasks.append(taskList);
+      missionPanel.append(tasks);
+    }
+    if (settings.briefing !== undefined) {
+      missionPanel.append(make('h3', 'modal-subtitle', 'Situation'), make('p', 'modal-text', settings.briefing));
+    }
+    const steps = make('ol', 'brief-steps');
+    steps.id = 'brief-steps';
+    for (const [head, detail] of briefSteps(operation !== undefined, jamTasks)) {
+      const step = make('li', 'brief-step');
+      step.append(make('strong', 'brief-step-head', head), make('span', 'brief-step-detail', detail));
+      steps.append(step);
+    }
+    missionPanel.append(make('h3', 'modal-subtitle', 'How a mission goes'), steps);
+    missionPanel.append(
+      make('h3', 'modal-subtitle', 'Your force'),
+      make('p', 'modal-text', `${settings.budgetPoints} points for up to ${settings.maxTeams} teams. Mission length ${formatMissionClock(settings.missionLengthS)}. A team that moves needs ${Math.round(settings.setupTimeS / 60)} min to set up again.`),
+    );
+
+    // --- Rules: the detail, for when it is wanted ------------------------------------------
+    const rulesPanel = make('div', 'modal-tab-panel');
+    if (jamTasks) {
+      const section = make('section', 'modal-section');
+      section.id = 'brief-jamming';
+      section.append(
+        make('h3', 'modal-subtitle', 'Jamming'),
+        make(
+          'p',
+          'modal-text',
+          'Degrade and disrupt are jamming tasks. Find the signal, work out where it comes from, and put a jammer team where it has a clear path to that station: the jamming has to arrive stronger than the signal the station is listening to. A jammer is found quickly, and it blinds your own receivers on that frequency while it is on.',
+        ),
       );
-      if (lines.length > 0) {
-        const tasks = make('section', 'modal-section');
-        tasks.id = 'brief-tasks';
-        tasks.append(make('h3', 'modal-subtitle', 'Your tasks'));
-        const taskList = make('ul', 'modal-list');
-        for (const line of lines) taskList.append(make('li', '', line));
-        tasks.append(taskList);
-        if (lines.some((line) => !line.startsWith('Locate'))) {
-          tasks.append(
-            make(
-              'p',
-              'modal-text',
-              'Degrade and disrupt are jamming tasks. Find the signal, work out where it comes from, and put a jammer team where it has a clear path to that station: the jamming has to arrive stronger than the signal the station is listening to. A jammer is found quickly, and it blinds your own receivers on that frequency while it is on.',
-            ),
-          );
-        }
-        body.append(tasks);
-      }
+      rulesPanel.append(section);
     }
     if (operation !== undefined) {
       const section = make('section', 'modal-section');
+      section.id = 'brief-operation';
       section.append(make('h3', 'modal-subtitle', `Supported manoeuvre: ${operation.unitName} (${operation.echelon === 'BN' ? 'battalion' : 'brigade'})`));
       section.append(make('p', 'modal-text', operation.summary));
       const list = make('ul', 'modal-list');
@@ -248,7 +319,7 @@ export function addMissionScreens(
         );
       }
       section.append(list);
-      body.append(section);
+      rulesPanel.append(section);
     }
     const enemyDf = runtime.sim.enemyDf;
     if (enemyDf !== null) {
@@ -264,14 +335,21 @@ export function addMissionScreens(
         make('li', '', 'Each DF site reports over one of the datalinks. While that link is disrupted by your jamming, or once its station is overrun, the site is out of the picture.'),
       );
       section.append(list);
-      body.append(section);
+      rulesPanel.append(section);
     }
-    const kitSection = make('section', 'modal-section');
-    kitSection.append(
-      make('h3', 'modal-subtitle', 'Your force'),
-      make('p', 'modal-text', `${settings.budgetPoints} points for up to ${settings.maxTeams} teams. Mission length ${formatMissionClock(settings.missionLengthS)}. A team that moves needs ${Math.round(settings.setupTimeS / 60)} min to set up again.`),
+
+    // --- Threat cards ------------------------------------------------------------------------
+    const cardsPanel = make('div', 'modal-tab-panel');
+    cardsPanel.append(
+      make('p', 'modal-text', 'What is known about the enemy systems. Bands and behaviour only: frequencies and positions are for you to find.'),
+      cardGrid(),
     );
-    body.append(kitSection, make('h3', 'modal-subtitle', 'Threat cards'), cardGrid());
+
+    tabs([
+      { id: 'mission', label: 'Mission', panel: missionPanel },
+      ...(rulesPanel.childElementCount > 0 ? [{ id: 'rules', label: 'Rules of this mission', panel: rulesPanel }] : []),
+      { id: 'cards', label: 'Threat cards', panel: cardsPanel },
+    ]);
     footer.append(button(runtime.state.phase === 'brief' ? 'Begin planning' : 'Close', () => {
       if (runtime.state.phase === 'brief') runtime.state.setPhase('plan');
       close();

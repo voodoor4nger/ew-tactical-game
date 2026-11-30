@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { briefSteps } from '../src/game/missionScreens';
 import { topBarView } from '../src/game/timeControls';
 import { PHASED_SECTIONS, SECTION_ORDER, visibleSections } from '../src/ui/phaseLayout';
 
@@ -6,7 +7,7 @@ describe('sidebar sections by phase', () => {
   it('planning shows the force and the planning aids, not the mission panels', () => {
     for (const phase of ['brief', 'plan'] as const) {
       const visible = visibleSections(phase, false);
-      expect([...visible].sort()).toEqual(['map', 'overlay', 'plan', 'sensors', 'threat']);
+      expect([...visible].sort()).toEqual(['map', 'overlay', 'plan', 'sensors']);
       expect(visible.has('signals')).toBe(false);
     }
   });
@@ -19,7 +20,10 @@ describe('sidebar sections by phase', () => {
     }
   });
 
-  it('the terrain generator shows only with the sandbox, and only while planning', () => {
+  it('the terrain generator and the threat profile figures show only with the sandbox, and only while planning', () => {
+    expect(visibleSections('plan', false).has('threat')).toBe(false);
+    expect(visibleSections('plan', true).has('threat')).toBe(true);
+    expect(visibleSections('execute', true).has('threat')).toBe(false);
     expect(visibleSections('plan', false).has('terrain')).toBe(false);
     expect(visibleSections('plan', true).has('terrain')).toBe(true);
     expect(visibleSections('brief', true).has('terrain')).toBe(true);
@@ -48,5 +52,25 @@ describe('the top bar by phase', () => {
     expect(topBarView('brief')).toMatchObject({ speedsVisible: false, clockRunning: false, restartVisible: false });
     expect(topBarView('execute')).toMatchObject({ speedsVisible: true, clockRunning: true, restartVisible: true });
     expect(topBarView('debrief')).toMatchObject({ speedsVisible: false, clockRunning: true, restartVisible: true });
+  });
+});
+
+describe('the brief in five steps', () => {
+  it('names plan, start, find, fix and report, one sentence each', () => {
+    const steps = briefSteps(true, false);
+    expect(steps.map(([head]) => head)).toEqual(['Plan', 'Start', 'Find', 'Fix', 'Report']);
+    for (const [, detail] of steps) {
+      expect(detail.length).toBeGreaterThan(40);
+      expect(detail.length).toBeLessThan(190);
+    }
+    expect(steps[0][1]).toContain('blue line');
+    expect(steps[4][1]).not.toContain('jammer where');
+  });
+
+  it('mentions the front line only when there is one, and jamming only when it is tasked', () => {
+    expect(briefSteps(false, false)[0][1]).not.toContain('blue line');
+    const withJamming = briefSteps(true, true);
+    expect(withJamming[4][0]).toBe('Report and jam');
+    expect(withJamming[4][1]).toContain('degrade or disrupt');
   });
 });

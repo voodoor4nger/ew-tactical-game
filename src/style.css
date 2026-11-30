@@ -1438,6 +1438,18 @@ body {
 .modal-lead { font-size: 14px; }
 .modal-subtitle { margin: var(--space-3) 0 var(--space-1); font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-text-muted); }
 .modal-list { margin: 0 0 var(--space-2); padding-left: 18px; font-size: 13px; line-height: 1.5; }
+.modal-tabs { display: flex; gap: var(--space-1); margin-bottom: var(--space-3); border-bottom: 1px solid var(--color-border); }
+.modal-tab { width: auto; padding: 4px 14px; border-bottom: 0; background: transparent; color: var(--color-text-muted); }
+.modal-tab.is-active { color: var(--color-accent); border-color: var(--color-accent); background: var(--color-panel-raised, rgba(255, 255, 255, 0.04)); }
+.modal-tab-panel[hidden] { display: none; }
+.modal-tab-panel > .modal-subtitle:first-child, .modal-tab-panel > .modal-section:first-child > .modal-subtitle { margin-top: 0; }
+.modal-tasks { font-size: 14px; }
+.brief-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-2); margin: 0 0 var(--space-2); padding: 0; list-style: none; counter-reset: brief-step; }
+.brief-step { counter-increment: brief-step; display: flex; flex-direction: column; gap: 4px; padding: var(--space-2); border: 1px solid var(--color-border); font-size: 12px; line-height: 1.45; }
+.brief-step-head { font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.06em; font-size: 11px; color: var(--color-accent); }
+.brief-step-head::before { content: counter(brief-step) '  '; color: var(--color-text-muted); }
+.brief-step-detail { color: var(--color-text); }
+@media (max-width: 900px) { .brief-steps { grid-template-columns: 1fr; } }
 .threat-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--space-3); }
 .threat-card { border: 1px solid var(--color-border-strong); border-top: 3px solid var(--color-threat); background: var(--color-panel-raised); padding: var(--space-2) var(--space-3); }
 .threat-card-head { display: flex; align-items: baseline; justify-content: space-between; }

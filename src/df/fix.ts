@@ -290,14 +290,63 @@ export function combineBearingsBySite(lobs: readonly Lob[], biasAllowanceDeg: nu
 }
 
 /**
+ * How clearly a set of bearings crosses at (xM, yM), as a chi-square difference:
+ * the weighted squared residuals of the best explanation WITHOUT a crossing (one
+ * common direction from every site: an emitter too far away to range) minus those of
+ * the fix. One extra parameter, the range, buys the difference: 9 is three sigma.
+ *
+ * Small values mean the bearings are parallel within their errors. A least-squares
+ * "fix" from such bearings sits wherever their noise happens to make them meet,
+ * often close to the sites, with a small ellipse that means nothing.
+ */
+export function parallaxChi2(bearings: readonly FixBearing[], xM: number, yM: number): number {
+  let sumSin = 0;
+  let sumCos = 0;
+  for (const bearing of bearings) {
+    const weight = 1 / (bearing.sigmaDeg * bearing.sigmaDeg);
+    sumSin += weight * Math.sin(bearing.bearingDeg * DEG_TO_RAD);
+    sumCos += weight * Math.cos(bearing.bearingDeg * DEG_TO_RAD);
+  }
+  const commonRad = Math.atan2(sumSin, sumCos);
+  let chi2Parallel = 0;
+  let chi2Fix = 0;
+  for (const bearing of bearings) {
+    const sigmaRad = bearing.sigmaDeg * DEG_TO_RAD;
+    const measuredRad = bearing.bearingDeg * DEG_TO_RAD;
+    const predictedRad = Math.atan2(xM - bearing.originXM, bearing.originYM - yM);
+    chi2Parallel += (wrapRad(measuredRad - commonRad) / sigmaRad) ** 2;
+    chi2Fix += (wrapRad(measuredRad - predictedRad) / sigmaRad) ** 2;
+  }
+  return chi2Parallel - chi2Fix;
+}
+
+/**
+ * A running fix (every bearing from one team, taken from place after place as it
+ * flies) is given only when its bearings cross this clearly (see `parallaxChi2`):
+ * three sigma. Teams at separate sites are not held to it: their sites are far from
+ * the emitter and from each other, so a shallow crossing gives a long ellipse there,
+ * not a false tight one.
+ */
+export const MIN_PARALLAX_CHI2 = 9;
+
+/**
  * Fix on a track from its stored bearings, or null when they do not give one.
  * Bearings from the same team and place are first combined (see
  * `combineBearingsBySite`), so a fix needs bearings from at least two places.
+ * A running fix by one team alone must also pass `minParallaxChi2`.
  */
-export function fixFromLobs(lobs: readonly Lob[], windowS: number = FIX_WINDOW_S): (FixSolution & { timeS: number; lobIds: string[] }) | null {
+export function fixFromLobs(
+  lobs: readonly Lob[],
+  windowS: number = FIX_WINDOW_S,
+  minParallaxChi2: number = MIN_PARALLAX_CHI2,
+): (FixSolution & { timeS: number; lobIds: string[] }) | null {
   const used = lobsForFix(lobs, windowS);
-  const solution = solveFix(combineBearingsBySite(used));
+  const bearings = combineBearingsBySite(used);
+  const solution = solveFix(bearings);
   if (solution === null) return null;
+  // One platform on the move: bearings that are parallel within their errors do not locate anything.
+  const oneTeam = used.every((lob) => lob.teamId === used[0].teamId);
+  if (oneTeam && parallaxChi2(bearings, solution.xM, solution.yM) < minParallaxChi2) return null;
   let timeS = -Infinity;
   for (const lob of used) if (lob.timeS > timeS) timeS = lob.timeS;
   return { ...solution, timeS, lobIds: used.map((lob) => lob.id) };

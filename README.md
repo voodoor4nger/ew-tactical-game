@@ -117,8 +117,23 @@ so bearings on the jammed signal get worse or stop.
 receiver, a DF array and a 5 W jammer. It launches from where you place it and flies
 150 m above the ground, so terrain that hides a target from a hilltop team often does
 not hide it from the drone, and a few watts from close in and above do what 100 W
-cannot from behind a ridge. Its *Move* task takes it anywhere on the map at 90 km/h,
-across the FLOT, and it is on station the moment it arrives. The price: it does not
+cannot from behind a ridge. It flies anywhere on the map at 95 km/h, across the FLOT,
+and it works all the way: flying is not a task, so the drone keeps scanning, watching
+a track or jamming while it is in the air, and its spectrum display stays live.
+
+Two orders in its task list steer it. *Fly to a point* (one click on the map) sends it
+there, where it holds. *Fly a racetrack* (two clicks: the two ends) puts it on a
+racetrack between them, with 150 m turns round each end; the track follows the pointer
+while you draw it, Esc cancels, the same spot twice gives a circular orbit, and ends
+drawn at the map edge are moved in. The drone joins at the nearest point of the track
+and flies it lap after lap until you give another order or its endurance runs out.
+
+A drone on *Watch* takes a bearing every 5 s from wherever it is, about 130 m apart.
+That lets one drone fix an emitter alone (a running fix), if it flies ACROSS the line
+to the emitter: bearings taken while flying straight at it are parallel and give
+nothing, and the game shows no fix until they clearly cross. A racetrack also keeps a
+jamming drone alive: the enemy fires at where its bearings of the last minutes put it,
+and on a long racetrack it is usually somewhere else by then. The price: it does not
 cover the VHF band of the hopping nets, its bearings are coarser, it has 12 minutes
 of endurance from the start of the mission and then lands for good, and up there
 every enemy DF site hears whatever it transmits. A drone that is hit is shot down
@@ -193,7 +208,8 @@ authoritative**: only the shape of the model follows P.833.
 | Jamming | Noise jammer, power spread evenly over its bandwidth. Power into a target channel: `J = Pr + 10 log10(overlap / B_jam)` with `Pr` from `computeLink` (jammer to target station, the target's own antenna and height). `JNR = J - N` (N: kTB, 8 dB noise figure, external noise); `SINR = SNR_link - 10 log10(1 + 10^(JNR/10))`; several jammers add linearly. Degraded when the SINR is below the SNR the link needs (10 dB), disrupted when 10 dB further down. A hopper suffers only on the channels inside the jamming band. The same sum lowers the SNR of own DF sets and paints the jamming into own spectra | `src/rf/jamming.ts`, `src/game/missionSim.ts` |
 | Enemy DF | Each active site computes `computeLink` from the transmitting team (5 W VHF set at 3 m for cues and reports; the jammer's own antenna and power for jamming) to its 10 m antenna and takes a bearing when the SNR reaches 8 dB: `sigma = max(6, 60 / sqrt(SNR))` degrees plus a site bias from N(0, 1.5 degrees), doubled on a path that is not clear. The fix is `solveFix` on the bearings of the last 300 s, combined per site with the bias as allowance. Acts at CEP50 <= 400 m; fire after 300 s; hit within 250 m | `src/game/enemyDf.ts`, `src/game/missionSim.ts` |
 | Bearing error | Random part `sigma = max(sigma_min, k / sqrt(SNR))`; a fixed site bias per team and emitter from N(0, 3 degrees), doubled on a path that is not clear. The DF set gates on the signal: the signal must reach the kit's required SNR while it is there, and the SNR in the formula is the energy over the 0.5 s window (link SNR less the share of the window the signal was in the receiver's bandwidth: a short burst, or the hop dwells that land outside), which may be up to 12 dB below the required SNR | `src/df/bearing.ts` |
-| Fix | Iterative weighted least squares in local metres, weights `1 / sigma^2`; covariance `(J^T W J)^-1`; 95 % ellipse (chi-square 5.991), CEP50 by `0.59 (sigma_a + sigma_b)`; GDOP and crossing angle | `src/df/fix.ts`, `src/df/gdop.ts` |
+| Fix | Iterative weighted least squares in local metres, weights `1 / sigma^2`; covariance `(J^T W J)^-1`; 95 % ellipse (chi-square 5.991), CEP50 by `0.59 (sigma_a + sigma_b)`; GDOP and crossing angle. A running fix (all bearings from one moving team) is given only if a crossing explains the bearings better than one common direction by a chi-square difference of 9 (three sigma) | `src/df/fix.ts`, `src/df/gdop.ts` |
+| Drone flight | Constant 26.25 m/s. Racetrack: two legs 150 m either side of the line between its ends, half circles of 150 m round the ends (a 25 degree bank); position by distance flown along it. Map marker and links refreshed every 0.5 s. Site bias of its bearings drawn per 150 m square, so bearings from different places have independent bias | `src/game/flight.ts`, `src/game/missionSim.ts` |
 | Scoring | `priority x accuracy x time` per target: accuracy 0 when the truth is outside the 95 % ellipse, 1 inside a tight ellipse, scaled down for larger ones; time 1 by the support deadline, less after; penalties for enemy signals called friendly or neutral, forced relocations and lost teams | `src/game/scoring.ts` |
 | Operation | Keyframed FLOT, friendly side test, unit position on the axis, support deadline per emitter | `src/game/operation.ts` |
 
@@ -221,8 +237,8 @@ the same mission.
 
 **Mission game**
 
-- **The drone is a prototype.** It is airborne from the start of the mission (no launch, no recovery, no return flight: it lands where its endurance runs out and its marker stays there), it holds a point instead of flying an orbit, it does not receive while it is in transit, it cannot be seen or shot at except through the enemy's direction finders, and weather, wind and the control link back to its crew are not modelled.
-- **Enemy DF is all-knowing about what it hears.** Every bearing a site takes is attributed to the right team, sites never confuse two transmitters, and moving discards the enemy's bearings at once. The enemy fires on a fix without confirming it, once per fix. Teams are found by their transmissions only: there is no visual or drone reconnaissance of a listening team.
+- **The drone is a prototype.** It is airborne from the start of the mission (no launch, no recovery, no return flight: it lands where its endurance runs out and its marker stays there), it flies at one speed and one height with instant turns onto a new course, a drone told to hold a point hovers there, its antenna pattern does not change in a turn, it cannot be seen or shot at except through the enemy's direction finders, and weather, wind and the control link back to its crew are not modelled.
+- **Enemy DF is all-knowing about what it hears.** Every bearing a site takes is attributed to the right team, sites never confuse two transmitters, and moving discards the enemy's bearings at once. Against a drone on a racetrack the enemy still fuses all its bearings into one point, as if the drone stood still, and fires there. The enemy fires on a fix without confirming it, once per fix. Teams are found by their transmissions only: there is no visual or drone reconnaissance of a listening team.
 - **You see the enemy's picture.** The Teams panel shows the enemy's fix error on each team and the time until fire arrives, which no real team would know.
 - **Jamming targets the located station.** Jamming works on receivers, and a real receiver is silent. Here every target is a transceiver: the jamming is judged at the located emitter's own site, against a wanted signal given by the scenario as an SNR (`linkSnrDb`, 40 to 45 dB in "Ridgeline Watch") instead of a modelled far end of the link. The thresholds (degraded below the required SNR, disrupted 10 dB lower) are a game rule, not a modem model.
 - **Jamming feedback is perfect.** The Objectives section shows the true effect on the target. A real jammer team gets no such report.

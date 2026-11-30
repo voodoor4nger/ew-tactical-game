@@ -16,7 +16,7 @@ import type { Fix } from '../df/fix';
 export function trackFixText(lobCount: number, fix: Fix | null, nominated: Fix | null): string {
   if (lobCount === 0) return 'no bearings';
   const parts = [`${lobCount} bearing${lobCount === 1 ? '' : 's'}`];
-  if (fix === null) parts.push('no fix yet (need bearings from two places within 60 s)');
+  if (fix === null) parts.push('no fix yet (need bearings that cross, from two places within 60 s)');
   else {
     parts.push(`fix CEP ${Math.round(fix.cep50M)} m, ellipse ${fix.areaKm2.toFixed(2)} km², cross ${Math.round(fix.crossingAngleDeg)}°`);
     if (fix.crossingAngleDeg < CROSSING_WARNING_DEG) parts.push('WARNING shallow crossing: long thin ellipse');

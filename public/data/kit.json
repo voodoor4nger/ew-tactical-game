@@ -94,7 +94,7 @@
       "antenna": { "kind": "omni", "gainDbi": 0 },
       "df": { "kind": "instantaneous", "sigmaMinDeg": 4, "kDeg": 40 },
       "jammer": { "txPowerDbm": 37, "spotBandwidthMhz": 1, "barrageBandwidthMhz": 20 },
-      "platform": { "kind": "air", "speedMps": 25, "enduranceS": 720 }
+      "platform": { "kind": "air", "speedMps": 26.25, "enduranceS": 720 }
     }
   ],
   "mast": { "id": "MAST-KIT", "role": "Mast extension", "costPoints": 10, "extensionM": 6 }

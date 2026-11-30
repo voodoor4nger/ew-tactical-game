@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Lob } from '../src/df/bearing';
-import { CHI2_95_2DOF, ellipseContains, fixBearingOf, fixFromLobs, lobsForFix, solveFix } from '../src/df/fix';
+import { CHI2_95_2DOF, MIN_PARALLAX_CHI2, ellipseContains, fixBearingOf, fixFromLobs, lobsForFix, parallaxChi2, solveFix } from '../src/df/fix';
 import type { FixBearing } from '../src/df/fix';
 import { crossingAngleDeg, gdopMPerDeg } from '../src/df/gdop';
 import { normal01 } from '../src/sim/random';
@@ -260,5 +260,85 @@ describe('bearing quality', () => {
     // one degraded bearing in a site's group makes the group degraded
     const mixed = combineBearingsBySite([{ ...clear.lob, id: 'L1' }, { ...bent.lob, id: 'L2' }])[0];
     expect(mixed.sigmaDeg).toBeCloseTo(Math.hypot(Math.sqrt(2), 6), 9);
+  });
+});
+
+describe('a running fix by one platform on the move', () => {
+  /** A bearing by team S9 from a point on its flight path, with a given error. */
+  function flown(index: number, originXM: number, originYM: number, errorDeg: number): Lob {
+    return {
+      id: `L${index}`,
+      trackId: 'T1',
+      teamId: 'S9',
+      truthEmitterId: 'E1',
+      timeS: 100 + index * 5,
+      originXM,
+      originYM,
+      bearingDeg: (trueBearingDeg(originXM, originYM) + errorDeg + 360) % 360,
+      sigmaDeg: 4,
+      snrDb: 20,
+      quality: 'good',
+    } as Lob;
+  }
+  /** Seeded errors of about 5 degrees (4 random, 3 site bias). */
+  const errorDeg = (seed: number, index: number): number => 5 * normal01(seed, index, 77);
+
+  it('measures how clearly bearings cross: nothing for parallel ones, a lot for a wide baseline', () => {
+    const parallel: FixBearing[] = [
+      { originXM: 0, originYM: 0, bearingDeg: 40, sigmaDeg: 5 },
+      { originXM: 500, originYM: 0, bearingDeg: 40, sigmaDeg: 5 },
+    ];
+    // Whatever point is offered, parallel bearings are explained as well without it.
+    expect(parallaxChi2(parallel, 3000, -3000)).toBeLessThanOrEqual(1e-9);
+    // Two bearings 30 degrees apart, 5 degrees each: (30 / (5 sqrt 2))^2 = 18.
+    const crossing: FixBearing[] = [bearing(1000, 12_000, 0, 5), bearing(4300, 12_000, 0, 5)];
+    const angleDeg = Math.abs(crossing[0].bearingDeg - crossing[1].bearingDeg);
+    expect(parallaxChi2(crossing, TRUTH.xM, TRUTH.yM)).toBeCloseTo(angleDeg ** 2 / 50, 6);
+    expect(MIN_PARALLAX_CHI2).toBe(9);
+  });
+
+  it('flying straight at the emitter gives no fix: the bearings do not cross', () => {
+    // 800 m flown towards an emitter 6 km away: under a degree of parallax, 5 degrees of error.
+    let refused = 0;
+    let unguardedBad = 0;
+    for (let seed = 1; seed <= 40; seed += 1) {
+      const lobs: Lob[] = [];
+      for (let i = 0; i < 7; i += 1) lobs.push(flown(i, 3000 + i * 80, 10_500 - i * 100, errorDeg(seed, i)));
+      if (fixFromLobs(lobs) === null) refused += 1;
+      // Without the check the same bearings "meet" somewhere, and far too often the 95 % ellipse there misses the emitter.
+      const unguarded = fixFromLobs(lobs, 60, 0);
+      if (unguarded !== null && !ellipseContains(unguarded, TRUTH.xM, TRUTH.yM)) unguardedBad += 1;
+    }
+    expect(refused).toBeGreaterThanOrEqual(36);
+    // A 95 % ellipse may miss 2 times in 40.
+    expect(unguardedBad).toBeGreaterThanOrEqual(5);
+  });
+
+  it('flying across in front of it gives a fix, and the ellipse is honest', () => {
+    let fixes = 0;
+    let inside = 0;
+    for (let seed = 1; seed <= 60; seed += 1) {
+      const lobs: Lob[] = [];
+      // 1.5 km across, 3 km short of the emitter.
+      for (let i = 0; i < 12; i += 1) lobs.push(flown(i, 6200 + i * 131, 9000, errorDeg(seed, i)));
+      const fix = fixFromLobs(lobs);
+      if (fix === null) continue;
+      fixes += 1;
+      if (ellipseContains(fix, TRUTH.xM, TRUTH.yM)) inside += 1;
+    }
+    expect(fixes).toBeGreaterThanOrEqual(45);
+    expect(inside / fixes).toBeGreaterThan(0.85);
+  });
+
+  it('teams at separate sites are not held to it', () => {
+    // A shallow crossing from two ground sites: a long ellipse, but a fix as before.
+    const lobs = [
+      { ...flown(0, 1000, 12_000, 0), teamId: 'S1' },
+      { ...flown(1, 2200, 12_000, 0), teamId: 'S2' },
+    ] as Lob[];
+    const fix = fixFromLobs(lobs)!;
+    expect(fix).not.toBeNull();
+    expect(parallaxChi2(lobs.map((lob) => fixBearingOf(lob)), fix.xM, fix.yM)).toBeLessThan(MIN_PARALLAX_CHI2);
+    expect(fixFromLobs(lobs.map((lob) => ({ ...lob, teamId: 'S1' })))).toBeNull();
   });
 });

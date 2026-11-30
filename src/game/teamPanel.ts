@@ -3,11 +3,16 @@
  * meter and task, cueing, the possible signals flagged by scanning teams, and the
  * latest mission events.
  */
-import type { PlacedSensor } from '../data/types';
+import type { MapPoint, PlacedSensor } from '../data/types';
+import { FlightLayer } from '../render/flightLayer';
+import type { FlightDrawSpec } from '../render/flightLayer';
+import { teamColor } from '../render/lobLayer';
+import { mapHeightM, mapWidthM } from '../terrain/sample';
 import type { AppContext } from '../ui/appContext';
 import type { MissionRuntime } from './missionRuntime';
 import type { TeamTask } from './tasks';
 import { enemyDfText } from './enemyDf';
+import { flightText, racetrackOnMap } from './flight';
 import { isOut, teamStatusText } from './teams';
 import { formatMissionClock } from './timeControls';
 
@@ -65,8 +70,28 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
   eventLog.id = 'event-log';
   section.addElement(eventLog);
 
-  /** Team waiting for a map click to set its move target. */
-  let moveArmedFor: string | null = null;
+  /**
+   * Team waiting for map clicks: one for a move target, two for the ends of a
+   * drone's racetrack (`first` is the end already set).
+   */
+  let armed: { teamId: string; kind: 'move' | 'racetrack'; first: MapPoint | null } | null = null;
+  const flightLayer = new FlightLayer(context.scene.overlays, context.camera);
+  const flies = (sensor: Readonly<PlacedSensor>): boolean => sim.kitFor(sensor).platform !== undefined;
+
+  const renderFlights = (): void => {
+    const specs: FlightDrawSpec[] = [];
+    if (runtime.state.phase === 'execute') {
+      for (const sensor of state.sensors) {
+        const plan = sim.team(sensor.id).flight;
+        if (plan !== undefined) specs.push({ teamId: sensor.id, color: teamColor(sensor.id), xM: sensor.xM, yM: sensor.yM, plan });
+      }
+    }
+    flightLayer.setFlights(specs);
+  };
+  const disarm = (): void => {
+    armed = null;
+    flightLayer.setPreview(null);
+  };
 
   const taskOptions = (sensor: Readonly<PlacedSensor>): Array<{ value: string; label: string }> => {
     const receiver = sim.receiverFor(sensor);
@@ -82,7 +107,15 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
         { value: 'jam:barrage', label: `Jam selected track (barrage, ${jammer.barrageBandwidthMhz} MHz)` },
       );
     }
-    options.push({ value: 'move', label: 'Move (then click the map)' });
+    if (flies(sensor)) {
+      // Flying is not a task: the drone keeps scanning, watching or jamming on the way.
+      options.push(
+        { value: 'move', label: 'Fly to a point (then click the map)' },
+        { value: 'racetrack', label: 'Fly a racetrack (click its two ends)' },
+      );
+    } else {
+      options.push({ value: 'move', label: 'Move (then click the map)' });
+    }
     return options;
   };
 
@@ -127,7 +160,7 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
         }
         select.addEventListener('change', () => {
           const value = select.value;
-          moveArmedFor = null;
+          disarm();
           if (value === 'idle') sim.setTask(sensor.id, { kind: 'idle' });
           else if (value === 'watch') {
             const track = runtime.state.selectedTrack;
@@ -141,8 +174,11 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
               cueNote.textContent = `${sensor.id} is radiating: the enemy takes bearings on it all the time, and own receivers lose that frequency.`;
             }
           } else if (value === 'move') {
-            moveArmedFor = sensor.id;
+            armed = { teamId: sensor.id, kind: 'move', first: null };
             cueNote.textContent = `Click the map to send ${sensor.id} there.`;
+          } else if (value === 'racetrack') {
+            armed = { teamId: sensor.id, kind: 'racetrack', first: null };
+            cueNote.textContent = `Click the map where one end of ${sensor.id}'s racetrack should be.`;
           } else if (value.startsWith('scan:')) {
             const band = SCAN_BANDS.find((candidate) => candidate.id === value.slice(5));
             if (band !== undefined) sim.setTask(sensor.id, { kind: 'scan', minMhz: band.minMhz, maxMhz: band.maxMhz });
@@ -175,7 +211,9 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
       const found = sim.enemyDf === null ? `exposure ${Math.round(100 * share)}%` : enemyDfText(sim.enemyDfStatus(sensor.id));
       const platform = sim.kitFor(sensor).platform;
       const airborne =
-        platform === undefined || isOut(team) ? '' : ` · airborne, ${formatMissionClock(Math.max(0, platform.enduranceS - timeS))} left`;
+        platform === undefined || isOut(team)
+          ? ''
+          : ` · ${flightText(team.flight)}, ${formatMissionClock(Math.max(0, platform.enduranceS - timeS))} of flight left`;
       row.status.textContent = `${teamStatusText(team, timeS)} · ${taskText(team.task)}${airborne} · ${found}`;
       row.root.classList.toggle('is-targeted', sim.enemyDf !== null && sim.enemyDfStatus(sensor.id).strikeInS !== null && !team.lost);
       row.meter.style.width = `${100 * share}%`;
@@ -183,7 +221,7 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
       row.root.classList.toggle('is-jamming', team.task.kind === 'jam' && !team.lost);
       row.root.classList.toggle('is-lost', isOut(team));
       row.root.classList.toggle('is-selected', state.selectedSensorId === sensor.id);
-      if (moveArmedFor !== sensor.id && document.activeElement !== row.select) {
+      if (armed?.teamId !== sensor.id && document.activeElement !== row.select) {
         const value = currentValue(team.task);
         if (row.select.value !== value) row.select.value = value;
       }
@@ -223,28 +261,69 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
     }
   };
 
-  // A map click sets the move target of the team that is waiting for one.
+  const racetrackBetween = (a: MapPoint, b: MapPoint) => racetrackOnMap(a, b, mapWidthM(context.terrain), mapHeightM(context.terrain));
+
+  // A map click sets the move target of the team that is waiting for one, or an end of a drone's racetrack.
   context.camera.onClick((event) => {
-    if (moveArmedFor === null || !event.insideMap || runtime.state.phase !== 'execute') return;
-    const teamId = moveArmedFor;
-    moveArmedFor = null;
-    const flies = state.getSensor(teamId) !== undefined && sim.kitFor(state.getSensor(teamId)!).platform !== undefined;
-    if (sim.setTask(teamId, { kind: 'move', toXM: event.xM, toYM: event.yM })) {
-      cueNote.textContent = flies ? `${teamId} is flying there; it is on station as soon as it arrives.` : `${teamId} is moving; it sets up for ${runtime.settings.setupTimeS} s on arrival.`;
+    if (armed === null || !event.insideMap || runtime.state.phase !== 'execute') return;
+    const { teamId, kind, first } = armed;
+    const sensor = state.getSensor(teamId);
+    const airborne = sensor !== undefined && flies(sensor);
+    const here = { xM: event.xM, yM: event.yM };
+    if (kind === 'racetrack' && first === null) {
+      armed = { teamId, kind, first: here };
+      flightLayer.setPreview({ color: teamColor(teamId), first: here, track: null });
+      cueNote.textContent = 'Now click the other end (the same spot again gives a circular orbit). Esc cancels.';
+      return;
+    }
+    disarm();
+    // The select went to "fly": back to the task the drone keeps.
+    rows.get(teamId)?.select.blur();
+    if (kind === 'racetrack' && first !== null) {
+      cueNote.textContent = sim.setFlight(teamId, { kind: 'racetrack', a: first, b: here })
+        ? `${teamId} is joining its racetrack. It keeps its task and works all the way round.`
+        : `${teamId} cannot fly that racetrack.`;
+    } else if (sim.setTask(teamId, { kind: 'move', toXM: here.xM, toYM: here.yM })) {
+      cueNote.textContent = airborne
+        ? `${teamId} is flying there. It keeps its task and works on the way.`
+        : `${teamId} is moving; it sets up for ${runtime.settings.setupTimeS} s on arrival.`;
     } else {
-      cueNote.textContent = flies ? `${teamId} cannot go there.` : `${teamId} cannot go there: teams stay on the friendly side of the FLOT.`;
+      cueNote.textContent = airborne ? `${teamId} cannot go there.` : `${teamId} cannot go there: teams stay on the friendly side of the FLOT.`;
     }
     render();
+    renderFlights();
   });
 
-  sim.onTeamsChanged(render);
+  // The racetrack being drawn follows the pointer.
+  context.camera.onHover((event) => {
+    if (armed === null || armed.kind !== 'racetrack' || armed.first === null) return;
+    const track = event === null || !event.insideMap ? null : racetrackBetween(armed.first, { xM: event.xM, yM: event.yM });
+    flightLayer.setPreview({ color: teamColor(armed.teamId), first: armed.first, track });
+  });
+  window.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || armed === null) return;
+    disarm();
+    cueNote.textContent = '';
+    render();
+  });
+  context.addDebugProbe('flights', () => ({ armed, ...flightLayer.drawn }));
+
+  sim.onTeamsChanged(() => {
+    render();
+    renderFlights();
+  });
+  // The line from a drone to where it is going follows the drone.
+  state.on('sensorChanged', ({ sensor }) => {
+    if (sim.team(sensor.id).flight !== undefined) renderFlights();
+  });
   sim.onPossibleSignalsChanged(renderPossible);
   sim.onEvent(() => {
     renderEvents();
     render();
   });
   runtime.state.on('phaseChanged', () => {
-    moveArmedFor = null;
+    disarm();
+    renderFlights();
     cueNote.textContent = '';
     render();
     renderPossible();

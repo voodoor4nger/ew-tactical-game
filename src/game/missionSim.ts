@@ -7,7 +7,7 @@
  * and the same sequence of calls give the same tracks, bearings, fixes and events.
  */
 import { sensorStation } from '../data/stations';
-import type { Emitter, GameData, LinkResult, MissionSettings, PlacedSensor, Station, Terrain } from '../data/types';
+import type { Emitter, GameData, LinkResult, MapPoint, MissionSettings, PlacedSensor, Station, Terrain } from '../data/types';
 import { densestHopWindowCenterMhz, takeBearing } from '../df/bearing';
 import type { BearingFailure, Lob } from '../df/bearing';
 import { fixFromLobs } from '../df/fix';
@@ -34,6 +34,8 @@ import { LandCover } from '../data/types';
 import type { GameState } from '../ui/gameState';
 import { OWN_RADIO, enemyBearing, enemyDfRules, enemyFix, enemyThreatLevel, recentEnemyBearings, strikeHits } from './enemyDf';
 import type { EnemyDfRules, EnemyDfSettings, EnemyDfSite, EnemyDfTeamStatus } from './enemyDf';
+import { flightStep, racetrackOnMap, racetrackPlan } from './flight';
+import type { FlightPlan } from './flight';
 import { DEFAULT_EXPOSURE_SETTINGS, exposureRatePerS, jamExposureRatePerS } from './exposure';
 import { DEFAULT_LINK_SNR_DB, DEFAULT_REQUIRED_SNR_DB, VICTIM_NOISE_FIGURE_DB, jamCreditRate, jamObjectivePoints, jamObjectives, locateEmitterIds } from './objectives';
 import type { JamObjective } from './objectives';
@@ -70,6 +72,15 @@ export const MOVING_LINK_REFRESH_MS = 500;
 const EXPOSURE_LOS_REFRESH_TICKS = 40;
 /** A moving team's map position is updated this often (ticks). */
 const MOVE_UPDATE_TICKS = 20;
+/** A flying drone's map position (and with it every link to it) is updated this often (ticks). */
+const AIR_UPDATE_TICKS = 10;
+/**
+ * A drone's site bias (multipath on its airframe and along the path) is the same within
+ * a square of this size and independent from one square to the next (m). The fix treats
+ * bearings from different places as independent, which a single bias for the whole
+ * flight would not be.
+ */
+const AIR_BIAS_CELL_M = 150;
 /** RBW of a tasked receiver (Hz). */
 const TASK_RBW_HZ = 25_000;
 /** A fix this tight can make its emitter relocate (CEP50, m). */
@@ -754,11 +765,12 @@ export class MissionSim {
         sweepRateFactor: SCAN_SWEEP_RATE_FACTOR,
       }));
     } else if (task.kind === 'move') {
+      // A drone flies there and keeps its task: flying is not a task of its own.
+      if (this.kitFor(sensor).platform !== undefined) return this.setFlight(teamId, { kind: 'goto', toXM: task.toXM, toYM: task.toYM });
       if (!isInsideMap(this.terrain, task.toXM, task.toYM)) return false;
-      // Teams stay on the friendly side of the forward line of own troops; a drone flies over it.
+      // Teams stay on the friendly side of the forward line of own troops.
       const operation = this.settings.operation;
-      const flies = this.kitFor(sensor).platform?.kind === 'air';
-      if (!flies && operation !== undefined && !isFriendlySide(operation, this.engine.timeS, task.toXM, task.toYM)) return false;
+      if (operation !== undefined && !isFriendlySide(operation, this.engine.timeS, task.toXM, task.toYM)) return false;
       this.teamPositions.set(teamId, { xM: sensor.xM, yM: sensor.yM });
       this.teamStatus.set(teamId, { ...status, task, moving: true });
       this.stoppedJamming(teamId, status);
@@ -771,6 +783,41 @@ export class MissionSim {
     this.teamStatus.set(teamId, { ...status, task });
     this.teamsChanged.emit();
     return true;
+  }
+
+  /**
+   * Sends a drone to a point, or onto a racetrack between two points (its ends are moved
+   * in from the map edge as far as the turns need). The drone keeps its task and goes on
+   * receiving, taking bearings and jamming in flight. False for a team on the ground, a
+   * drone that is down, or a point off the map.
+   */
+  setFlight(teamId: string, order: { kind: 'goto'; toXM: number; toYM: number } | { kind: 'racetrack'; a: MapPoint; b: MapPoint }): boolean {
+    const sensor = this.state.getSensor(teamId);
+    const status = this.team(teamId);
+    if (sensor === undefined || isOut(status) || this.kitFor(sensor).platform === undefined) return false;
+    const at = this.positionOf(sensor, status);
+    let flight: FlightPlan;
+    if (order.kind === 'goto') {
+      if (!isInsideMap(this.terrain, order.toXM, order.toYM)) return false;
+      flight = { kind: 'goto', toXM: order.toXM, toYM: order.toYM };
+    } else {
+      if (!isInsideMap(this.terrain, order.a.xM, order.a.yM) || !isInsideMap(this.terrain, order.b.xM, order.b.yM)) return false;
+      const track = racetrackOnMap(order.a, order.b, mapWidthM(this.terrain), mapHeightM(this.terrain));
+      if (track === null) return false;
+      flight = racetrackPlan(track, at.xM, at.yM);
+    }
+    this.teamPositions.set(teamId, at);
+    this.teamStatus.set(teamId, { ...status, flight });
+    // Off somewhere else: the enemy's bearings so far no longer point at it.
+    this.enemyBearings.delete(teamId);
+    this.teamsChanged.emit();
+    return true;
+  }
+
+  /** Where a team is right now: a drone in flight is tracked between the updates of its map marker. */
+  private positionOf(sensor: Readonly<PlacedSensor>, status: TeamStatus): MapPoint {
+    if (status.moving || status.flight !== undefined) return this.teamPositions.get(sensor.id) ?? { xM: sensor.xM, yM: sensor.yM };
+    return { xM: sensor.xM, yM: sensor.yM };
   }
 
   /** Notes that a team which was jamming has been given another task. */
@@ -841,6 +888,9 @@ export class MissionSim {
       tickIndex: this.engine.tickIndex,
       originXM: sensor.xM,
       originYM: sensor.yM,
+      ...(kitReceiver.platform === undefined
+        ? {}
+        : { siteKey: `${Math.floor(sensor.xM / AIR_BIAS_CELL_M)},${Math.floor(sensor.yM / AIR_BIAS_CELL_M)}` }),
       trueBearingDeg,
       antennaAzimuthDeg: aimed.azimuthDeg,
       // Own jamming on the signal's frequency raises the noise in the DF set too.
@@ -944,7 +994,7 @@ export class MissionSim {
       // A drone comes down when its endurance is used up.
       if (platform !== undefined && timeS >= platform.enduranceS) {
         this.stoppedJamming(sensor.id, status);
-        this.teamStatus.set(sensor.id, { ...status, task: IDLE_TASK, moving: false, recovered: true });
+        this.teamStatus.set(sensor.id, { ...status, task: IDLE_TASK, moving: false, recovered: true, flight: undefined });
         this.enemyBearings.delete(sensor.id);
         this.pendingStrikes.delete(sensor.id);
         this.log('air-recovered', sensor.id, `${sensor.id} has used up its endurance and has landed`);
@@ -952,14 +1002,26 @@ export class MissionSim {
         continue;
       }
 
+      // A drone flies its plan and works all the way: the receiver, the DF pod and the jammer are on in flight.
+      if (platform !== undefined && status.flight !== undefined) {
+        const position = this.positionOf(sensor, status);
+        const step = flightStep(status.flight, position.xM, position.yM, platform.speedMps, dtS);
+        this.teamPositions.set(sensor.id, { xM: step.xM, yM: step.yM });
+        const changed = step.plan === null || step.plan.kind !== status.flight.kind || (step.plan.kind === 'racetrack' && status.flight.kind === 'racetrack' && (step.plan.alongM === null) !== (status.flight.alongM === null));
+        if (changed || tickIndex % AIR_UPDATE_TICKS === 0) this.state.relocateSensor(sensor.id, step.xM, step.yM);
+        status = { ...status, flight: step.plan ?? undefined };
+        this.teamStatus.set(sensor.id, status);
+        if (changed) teamsDirty = true;
+      }
+
       if (status.task.kind === 'move') {
         const position = this.teamPositions.get(sensor.id) ?? { xM: sensor.xM, yM: sensor.yM };
-        const step = moveStep(position.xM, position.yM, status.task.toXM, status.task.toYM, platform?.speedMps ?? TEAM_SPEED_MPS, dtS);
+        const step = moveStep(position.xM, position.yM, status.task.toXM, status.task.toYM, TEAM_SPEED_MPS, dtS);
         this.teamPositions.set(sensor.id, { xM: step.xM, yM: step.yM });
         if (step.arrived || tickIndex % MOVE_UPDATE_TICKS === 0) this.state.relocateSensor(sensor.id, step.xM, step.yM);
         if (step.arrived) {
-          // A team on the ground has to set up again; a drone is on station as soon as it arrives.
-          status = { ...status, task: IDLE_TASK, moving: false, readyAtS: platform === undefined ? timeS + this.settings.setupTimeS : timeS };
+          // The team has to set up again.
+          status = { ...status, task: IDLE_TASK, moving: false, readyAtS: timeS + this.settings.setupTimeS };
           this.teamStatus.set(sensor.id, status);
           this.losShares.delete(sensor.id);
           teamsDirty = true;
@@ -1182,8 +1244,7 @@ export class MissionSim {
       const sensor = this.state.getSensor(teamId);
       const status = this.teamStatus.get(teamId);
       if (sensor === undefined || status === undefined || isOut(status)) continue;
-      const position = this.teamPositions.get(teamId) ?? { xM: sensor.xM, yM: sensor.yM };
-      const at = status.moving ? position : { xM: sensor.xM, yM: sensor.yM };
+      const at = this.positionOf(sensor, status);
       const missM = Math.hypot(strike.xM - at.xM, strike.yM - at.yM);
       if (strikeHits(strike.xM, strike.yM, at.xM, at.yM, rules.lethalRadiusM)) {
         this.enemyReaction(sensor, status, timeS);
@@ -1231,7 +1292,7 @@ export class MissionSim {
     // A drone that is hit is shot down, whatever the rule for teams on the ground.
     if (this.kitFor(sensor).platform !== undefined || (this.enemyDf?.penalty ?? this.exposureSettings.penalty) === 'lost') {
       this.stoppedJamming(sensor.id, status);
-      this.teamStatus.set(sensor.id, { ...status, lost: true, task: IDLE_TASK });
+      this.teamStatus.set(sensor.id, { ...status, lost: true, task: IDLE_TASK, flight: undefined });
       this.log('team-lost', sensor.id, this.kitFor(sensor).platform !== undefined ? `${sensor.id} was shot down` : `${sensor.id} was found by the enemy and is lost`);
       return;
     }

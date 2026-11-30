@@ -36,7 +36,7 @@ describe('kit catalogue', () => {
     expect(kit.receivers.filter((receiver) => receiver.platform !== undefined).map((receiver) => receiver.id)).toEqual(['KITE-EW']);
     expect(byId.get('KITE-EW')).toMatchObject({
       costPoints: 45, antennaHeightM: 150, freqMinMhz: 100, df: { kind: 'instantaneous', sigmaMinDeg: 4 },
-      jammer: { txPowerDbm: 37 }, platform: { kind: 'air', speedMps: 25, enduranceS: 720 },
+      jammer: { txPowerDbm: 37 }, platform: { kind: 'air', speedMps: 26.25, enduranceS: 720 },
     });
     // Only the jammers can transmit.
     expect(kit.receivers.filter((receiver) => receiver.jammer !== undefined).map((receiver) => receiver.id)).toEqual(['HAMMER-J', 'LANCE-J', 'KITE-EW']);

@@ -66,9 +66,11 @@ export function bearingSigmaDeg(snrDb: number, params: DfParams): number {
 /**
  * Site bias (deg): a fixed offset per (team, emitter) pair drawn from
  * N(0, SITE_BIAS_SIGMA_DEG), doubled when the path is not `losClear`.
+ * With a `siteKey` the offset is per (team, site, emitter): a platform that takes
+ * bearings from one place after another (a drone) has a different bias at each.
  */
-export function siteBiasDeg(missionSeed: number, teamId: string, emitterId: string, losClear: boolean): number {
-  const z = normal01(streamSeed(missionSeed, 'site-bias'), hashText(teamId), hashText(emitterId));
+export function siteBiasDeg(missionSeed: number, teamId: string, emitterId: string, losClear: boolean, siteKey?: string): number {
+  const z = normal01(streamSeed(missionSeed, 'site-bias'), hashText(siteKey === undefined ? teamId : `${teamId}@${siteKey}`), hashText(emitterId));
   return SITE_BIAS_SIGMA_DEG * z * (losClear ? 1 : NON_LOS_BIAS_FACTOR);
 }
 
@@ -173,6 +175,8 @@ export interface BearingRequest {
   readonly tickIndex: number;
   readonly originXM: number;
   readonly originYM: number;
+  /** Names the place the bearing is taken from, for a platform whose site bias changes as it moves. Absent: one bias per team. */
+  readonly siteKey?: string;
   /** True bearing from the team to the emitter now (deg). */
   readonly trueBearingDeg: number;
   /** Antenna azimuth of a manual DF set (deg): what a manual bearing records. */
@@ -224,7 +228,7 @@ export function takeBearing(request: BearingRequest): BearingOutcome {
   }
 
   const sigmaDeg = bearingSigmaDeg(snrDb, request.df);
-  const biasDeg = siteBiasDeg(request.missionSeed, request.teamId, request.emitter.id, request.losClear);
+  const biasDeg = siteBiasDeg(request.missionSeed, request.teamId, request.emitter.id, request.losClear, request.siteKey);
   const z = bearingNoiseZ(request.missionSeed, request.teamId, request.emitter.id, request.tickIndex);
   const baseDeg = request.df.manual ? request.antennaAzimuthDeg : request.trueBearingDeg;
   return {

@@ -2,6 +2,7 @@
  * Teams during a mission: the status the simulation keeps for each fielded team.
  * Pure types and small helpers.
  */
+import type { FlightPlan } from './flight';
 import { IDLE_TASK } from './tasks';
 import type { TeamTask } from './tasks';
 
@@ -20,6 +21,11 @@ export interface TeamStatus {
   readonly lastBearingS: number;
   /** A drone whose endurance is used up: it has landed and plays no further part. */
   readonly recovered?: boolean;
+  /**
+   * Where a drone is flying: to a point, or round a racetrack. Absent: it holds where it is.
+   * A drone in flight is not `moving`: its receiver and jammer work all the way.
+   */
+  readonly flight?: FlightPlan;
 }
 
 /** True when the team plays no further part: lost to the enemy, or a drone that has come down. */

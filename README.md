@@ -7,6 +7,8 @@ operate their receivers in real time to find enemy signals among background
 clutter, take lines of bearing, cue other teams, and turn the bearings into
 geolocation fixes before the attack reaches them.
 
+**Play it:** https://voodoor4nger.github.io/ew-tactical-game/
+
 The radio propagation is physically grounded: line of sight, terrain diffraction,
 foliage loss, external noise and a full link budget for every signal.
 
@@ -32,13 +34,37 @@ npm run preview    # serve the production build
 There is no backend and no network call at run time: the app only fetches its own
 JSON from `public/data/`.
 
+Every push to `main` builds the game and publishes it to GitHub Pages
+(`.github/workflows/deploy.yml`). Work on a branch to try something without changing
+the live site.
+
 ## Playing a mission
 
-**Brief.** The mission opens with the brief: the supported operation, what you have
-to do, and the threat cards. The cards describe each enemy system in general terms
-(band, signal type, bandwidth, behaviour, equipment, how to find it, priority) and
-never give a frequency or a position. *Brief* and *Threat cards* in the top bar
-reopen them at any time.
+**Tutorial.** On a first visit a guided tour dims the screen, highlights one thing at
+a time and says what it is for. It comes in three parts, each the first time its
+moment arrives: planning (objectives, points, choosing units, the map, the planning
+tools, the brief, *Start mission*), the running mission (clock, controlling teams,
+the spectrum, tagged signals, cueing, what the enemy has on each team) and the first
+tagged signal (the *Watch* and *Jam* buttons, from bearings to a fix). The clock is
+paused while a part shows. *Next* / *Back*, the arrow keys and Enter step through
+it, Esc closes the part, *Skip the tutorial* switches it off. It is remembered per
+browser; *Menu*, *Tutorial* shows it again, and `?tutorial=off` in the address
+keeps it away.
+
+**Brief.** The mission opens with the brief. Its first tab has your tasks, the
+situation, a five-step outline of a mission and your force; *Rules of this mission*
+has the detail (jamming, the supported operation, enemy direction finding); *Threat
+cards* describes each enemy system in general terms (band, signal type, bandwidth,
+behaviour, equipment, how to find it, priority) and never gives a frequency or a
+position. *Brief* and *Threat cards* in the top bar reopen them at any time.
+
+**The screen.** The sidebar shows what the phase needs: while planning, the
+objectives, the kit and budget, the team list, *Check a site* and the map legend;
+during the mission, the objectives, *Teams and tasks* and *Signals*. The top bar has
+the one step forward (*Start mission*, later *End mission*), the clock with
+*Pause* / *1x* / *2x* / *4x* while the mission runs, *Brief*, *Threat cards*, and a
+*Menu* with *Missions*, *Sandbox*, *Tutorial* and *Restart from planning*. Ending or
+restarting a running mission asks first.
 
 **The operation.** The default scenario is a battalion attack north across the
 river. The blue line is the forward line of own troops (FLOT); it holds until
@@ -48,7 +74,7 @@ later moved, on the friendly side of the FLOT. A fix supports the attack when yo
 report it before the FLOT comes within 1.5 km of that emitter; later fixes score
 less. Enemy positions the battalion overruns go off the air.
 
-**Plan.** Buy teams from the kit list (100 points, at most four teams) by choosing a
+**Plan.** Buy teams from the kit list (130 points, at most five teams in the default mission) by choosing a
 receiver and clicking the map; add a mast (+6 m antenna height) per team in the Plan
 section. There is no clock. The **Check a site** section under the team list has the
 planning aids for the selected team: *Line of sight* shows what its site can see, and
@@ -82,8 +108,8 @@ spectrum dock under the map is the receiver of the selected team:
 - A hopping net: when its dots show on the waterfall, tick *Hopper* and tag the
   band (the dots may be up to 30 seconds old; a marker on one of a net's own dots
   picks that net when two are up). Its bursts last a few seconds, so do not chase
-  them by hand: select the track and give the DF teams the task *Watch selected
-  track*. Each parks its DF set on the part of the band where the net has most
+  them by hand: select the track and press the DF teams' buttons on its *Watch*
+  line. Each parks its DF set on the part of the band where the net has most
   channels and takes a bearing on every burst, coarser than on a steady signal.
 - Bearings from at least two places within 60 seconds give the track a fix with a
   95 % error ellipse. A shallow crossing angle is flagged. *Nominate fix* reports
@@ -167,14 +193,14 @@ bearings off; a prompt move of 300 m dodges the fire), and cutting a DF site off
 Each site reports over one of the datalinks, so it is out of the picture while that
 link is disrupted by your jamming and for good once its station is overrun.
 
-**Debrief.** At the end (or with *End mission*) the debrief lists every target: the
+**Debrief.** At the end (or with *End mission*, which asks first) the debrief lists every target: the
 fix, its miss distance, the ellipse, whether the truth was inside, the time of the
 first bearing, the deadline and the points, then the jamming objectives (effect
 time held, points), misidentifications, exposure
 events and the mission log. The map shows the true positions with every bearing and
 ellipse of the mission.
 
-**Sandbox.** While planning, *Sandbox* opens the scenario editor: show the ground
+**Sandbox.** While planning, *Menu*, *Sandbox* opens the scenario editor and the world-building tools (the terrain generator, the threat profile figures and the shadowing switch, the seed and grid in the status bar): show the ground
 truth, add, move, delete and edit enemy and clutter emitters (frequency, power,
 schedule, hop channels), and save or load the scenario as a JSON file. In the
 sandbox emitters also appear as soon as a team's probability of detection passes
@@ -379,16 +405,19 @@ src/
              signalList
   df/        bearing, fix, gdop, lobDisplay (time to live), lobView
   game/      missionSim (the headless mission), missionState, missionRuntime, kit,
-             teams (ground teams and the drone), tasks, enemyDf, exposure (the older meter, used when a scenario has
-             no DF sites), operation, objectives, objectivesPanel,
+             teams (ground teams and the drone), flight (drone flight plans and
+             racetracks), tasks, enemyDf, exposure (the older meter, used when a
+             scenario has no DF sites), operation, objectives, objectivesPanel,
              scoring, threatCards,
              missions (the mission list and each mission's map),
              missionScreens (missions, brief, cards, debrief), planPanel, teamPanel,
              timeControls
   editor/    sandbox, scenarioIO, draft
   render/    PixiJS: mapLayer, contours, overlays, operationLayer, lobLayer,
-             sprites, emitterMarkers, camera, scene
+             flightLayer, sprites, emitterMarkers, camera, scene
   ui/        plain DOM: sidebar, statusBar, gameState (store), panels,
+             phaseLayout (which sidebar sections each phase shows),
+             tutorial and tutorialSteps (the first-visit tour and its text),
              linkInspector, profileChart, appContext
   data/      types (the shared contract), loaders, missionSchema, missionData
   main.ts    composition root
@@ -413,12 +442,14 @@ tests/       Vitest
 
 ## Tests
 
-`npm test` runs about 820 tests in a few seconds. They cover the physics formulas
+`npm test` runs about 1,070 tests in under a minute. They cover the physics formulas
 (the tests the first spec requires have titles starting with `[spec]`), external
 noise, the spectrum levels, the sweep intercept rate against the analytic value over
 1000 seeded trials, hop painting, the bearing error model, the fix estimator (truth
 recovered within 1 m from perfect bearings, ellipse coverage near 95 %), scoring,
-the operation geometry, save and load round trips, and determinism.
+the operation geometry, jamming, the enemy's direction finding, the drone and its
+racetracks, cueing, the playability of every shipped mission, the rules of the
+sidebar layout and the tutorial, save and load round trips, and determinism.
 `tests/acceptance-mission.test.ts` plays the default mission from start to debrief
 with a scripted player that only uses the game's own controls and never reads the
 ground truth. `tests/acceptance.test.ts` keeps the first prototype's sandbox puzzle
@@ -432,8 +463,6 @@ takes about 57 ms, the full coverage map about 0.9 s and a full viewshed about
 
 ## Next steps
 
-- **Jamming.** Jammer placement and J/S at the victim receiver, reusing the link
-  budget in the other direction.
 - **WebGPU coverage.** A GPU backend behind `CoverageBackend` for instant full
   resolution maps and several sensors at once.
 - **Better propagation.** The P.526 correction for the three-edge method or a
@@ -441,6 +470,6 @@ takes about 57 ms, the full coverage map about 0.9 s and a full viewshed about
   noise from ITU-R P.372, spatially correlated shadowing, clutter heights added to
   the terrain, antenna elevation patterns.
 - **TDOA / FDOA geolocation** alongside bearings.
-- **Smarter enemy.** Emission control, deception emitters, counter-fire on exposed teams, a manoeuvre that reacts to your fixes.
+- **Smarter enemy.** Emission control, deception emitters, frequency changes when jammed, a manoeuvre that reacts to your fixes.
 - **More missions and a campaign.** Two more missions ship now; a mission generator that lays one out on any seed, and teams that carry over from mission to mission, are the next steps.
 - **Real terrain.** Import of real-world elevation and land-cover data.

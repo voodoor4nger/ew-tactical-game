@@ -51,7 +51,8 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
   section.addElement(list);
   const cueButton = section.addButton({
     id: 'cue-button',
-    label: 'Cue other DF teams onto the selected track',
+    label: 'Cue all other DF teams onto the selected track',
+    title: 'One call from the team you are operating puts every other DF team on the selected track at once. The call is a transmission: enemy DF sites that hear it take a bearing on the calling team.',
     onClick: () => {
       const from = state.selectedSensorId;
       const track = runtime.state.selectedTrack;
@@ -213,17 +214,21 @@ export function addTeamPanel(context: AppContext, runtime: MissionRuntime): void
           const value = select.value;
           disarm();
           if (value === 'idle') sim.setTask(sensor.id, { kind: 'idle' });
-          else if (value === 'watch') {
+          else if (value === 'watch' || value === 'jam:spot' || value === 'jam:barrage') {
+            // Putting a team on a signal: free for the team being operated, a cue from it for any other.
             const track = runtime.state.selectedTrack;
-            if (track === null || !sim.setTask(sensor.id, { kind: 'watch', trackId: track.id })) cueNote.textContent = 'Select a track in the Signals list first.';
-          } else if (value === 'jam:spot' || value === 'jam:barrage') {
-            const track = runtime.state.selectedTrack;
-            if (track === null) cueNote.textContent = 'Select a track in the Signals list first.';
-            else if (!sim.setTask(sensor.id, { kind: 'jam', trackId: track.id, mode: value === 'jam:spot' ? 'spot' : 'barrage' })) {
-              cueNote.textContent = `${sensor.id} cannot transmit on ${track.freqMhz.toFixed(1)} MHz.`;
-            } else {
-              cueNote.textContent = `${sensor.id} is radiating: the enemy takes bearings on it all the time, and own receivers lose that frequency.`;
-            }
+            const from = state.selectedSensorId;
+            const jamming = value !== 'watch';
+            const outcome =
+              track === null
+                ? null
+                : sim.cueTeam(from, sensor.id, jamming ? { kind: 'jam', trackId: track.id, mode: value === 'jam:spot' ? 'spot' : 'barrage' } : { kind: 'watch', trackId: track.id });
+            const cued = from !== null && from !== sensor.id ? ` ${from} made the call: it has transmitted.` : '';
+            if (track === null || outcome === null) say('Select a track in the Signals list first.');
+            else if (outcome === 'no-sender') say('Select the team you are operating first: the cue goes out on its radio.');
+            else if (outcome === 'refused') say(jamming ? `${sensor.id} cannot transmit on ${track.freqMhz.toFixed(1)} MHz.` : `${sensor.id} cannot watch ${track.id}.`);
+            else if (jamming) say(`${sensor.id} is radiating: the enemy takes bearings on it all the time, and own receivers lose that frequency.${cued}`);
+            else say(`${sensor.id} is watching ${track.id}.${cued}`);
           } else if (value.startsWith('scan:')) {
             const band = SCAN_BANDS.find((candidate) => candidate.id === value.slice(5));
             if (band !== undefined) sim.setTask(sensor.id, { kind: 'scan', minMhz: band.minMhz, maxMhz: band.maxMhz });

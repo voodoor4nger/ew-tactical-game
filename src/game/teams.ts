@@ -51,14 +51,6 @@ export function teamStatusText(team: TeamStatus, timeS: number): string {
   return 'ready';
 }
 
-/** A cue on its way to a team. */
-export interface PendingCue {
-  readonly toTeamId: string;
-  readonly fromTeamId: string;
-  readonly trackId: string;
-  readonly arrivesAtS: number;
-}
-
 export type MissionEventKind =
   | 'cue-sent'
   | 'cue-arrived'

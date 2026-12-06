@@ -98,9 +98,16 @@ track and take a bearing whenever it transmits, or move to a new site (4 km/h, t
 three minutes to set up). The selected signal's row under Signals has a *Watch* and a
 *Jam* line with one button per team that can do it: press to put the team on that
 signal, press again to take it off. *Move* on a team's row, then a click on the map,
-sends it there; the prompt appears on the map and Esc cancels. *Cue* sends the other DF teams onto the selected track;
-the cue arrives after 5 to 15 seconds. Getting three teams onto a voice burst of a
-few seconds is the core skill.
+sends it there; the prompt appears on the map and Esc cancels. 
+
+Putting a team on a signal is a **cue**. For the team you are operating it costs
+nothing. For any other team it is a radio call from the team you are operating: the
+cued team starts at once, and the calling team has transmitted, so every enemy DF
+site that hears the call takes a bearing on it. *Cue all other DF teams* does it for
+every DF team in one call. With no team selected there is nobody to call from.
+Taking a team off a signal, scanning and moving are not cues. Getting three teams
+onto a voice burst of a few seconds is the core skill; who makes the calls, and how
+often, decides who the enemy finds.
 
 **Jamming.** The brief lists the tasks: *locate* targets (report a fix), and targets
 to *degrade* or *disrupt*, which is done with a jammer team. Tag the target's signal,
@@ -145,7 +152,8 @@ every enemy DF site hears whatever it transmits. A drone that is hit is shot dow
 more when the fire arrives.
 
 **Enemy direction finding.** The enemy has DF sites of its own on the high ground.
-A team that only listens cannot be found. Every transmission can: each cue and each
+A team that only listens cannot be found. Every transmission can: each cue (see
+above: it is the calling team that transmits, not the cued one) and each
 fix report is a short burst on the team's radio, and every enemy site that hears it
 takes a bearing on the sender; a jammer gives them a bearing every 10 seconds. The
 enemy combines the bearings of the last five minutes into a fix, with the same

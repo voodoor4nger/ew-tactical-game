@@ -366,3 +366,44 @@ describe('enemy DF in the mission', () => {
     expect(play()).toEqual(play());
   });
 });
+
+describe('cueing one team from another', () => {
+  it('putting another team on a track is instant and gives the enemy a bearing on the caller, not on the cued team', () => {
+    const game = world();
+    expect(game.sim.cueTeam('S1', 'S2', { kind: 'watch', trackId: game.trackId })).toBe('ok');
+    expect(game.sim.team('S2').task).toEqual({ kind: 'watch', trackId: game.trackId });
+    expect(game.sim.enemyDfStatus('S1').sitesWithBearings).toBeGreaterThanOrEqual(2);
+    expect(game.sim.enemyDfStatus('S2').sitesWithBearings).toBe(0);
+    expect(game.sim.events.filter((event) => event.kind === 'cue-sent').map((event) => event.text)).toEqual([`S1 cued S2 onto ${game.trackId} (watch)`]);
+  });
+
+  it('putting the operated team itself on a track transmits nothing', () => {
+    const game = world();
+    expect(game.sim.cueTeam('S2', 'S2', { kind: 'watch', trackId: game.trackId })).toBe('ok');
+    expect(game.sim.team('S2').task.kind).toBe('watch');
+    for (const teamId of ['S1', 'S2', 'S3']) expect(game.sim.enemyDfStatus(teamId).sitesWithBearings).toBe(0);
+    expect(game.sim.events.some((event) => event.kind === 'cue-sent')).toBe(false);
+  });
+
+  it('needs a team to call from, and a refused cue costs nothing', () => {
+    const game = world();
+    expect(game.sim.cueTeam(null, 'S2', { kind: 'watch', trackId: game.trackId })).toBe('no-sender');
+    expect(game.sim.cueTeam('nobody', 'S2', { kind: 'watch', trackId: game.trackId })).toBe('no-sender');
+    expect(game.sim.team('S2').task.kind).toBe('idle');
+    expect(game.sim.cueTeam('S1', 'S2', { kind: 'watch', trackId: 'T99' })).toBe('refused');
+    for (const teamId of ['S1', 'S2', 'S3']) expect(game.sim.enemyDfStatus(teamId).sitesWithBearings).toBe(0);
+  });
+
+  it('every cue is another bearing on the caller: cueing again and again builds the enemy a tighter fix', () => {
+    const game = world();
+    game.sim.cueTeam('S1', 'S2', { kind: 'watch', trackId: game.trackId });
+    const afterOne = game.sim.enemyDfStatus('S1');
+    game.sim.setTask('S2', { kind: 'idle' });
+    game.sim.cueTeam('S1', 'S2', { kind: 'watch', trackId: game.trackId });
+    game.sim.setTask('S2', { kind: 'idle' });
+    game.sim.cueTeam('S1', 'S2', { kind: 'watch', trackId: game.trackId });
+    const afterThree = game.sim.enemyDfStatus('S1');
+    expect(afterThree.bearingCount).toBe(3 * afterOne.bearingCount);
+    expect(afterThree.level).toBeGreaterThanOrEqual(afterOne.level);
+  });
+});

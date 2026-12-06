@@ -55,7 +55,6 @@ import {
   TEAM_SPEED_MPS,
   WATCH_BEARING_INTERVAL_S,
   confirmPeaks,
-  cueDelayS,
   findPeaks,
   mergeHoppingActivity,
   mergePossibleSignal,
@@ -64,7 +63,7 @@ import {
 } from './tasks';
 import type { PossibleSignal, TeamTask } from './tasks';
 import { isOut, isReceiving, newTeamStatus } from './teams';
-import type { MissionEvent, MissionEventKind, PendingCue, TeamStatus } from './teams';
+import type { MissionEvent, MissionEventKind, TeamStatus } from './teams';
 
 /** Moving emitters get a fresh link at most this often (ms of mission time). */
 export const MOVING_LINK_REFRESH_MS = 500;
@@ -180,8 +179,6 @@ export class MissionSim {
   private readonly traces = new Map<string, Float32Array>();
   private readonly scanStreaks = new Map<string, Map<number, number>>();
   private possible: PossibleSignal[] = [];
-  private cues: PendingCue[] = [];
-  private cueCount = 0;
   private eventLog: MissionEvent[] = [];
   private pendingRelocations: Array<{ emitterId: string; trackId: string; afterS: number; number: number }> = [];
   private relocationCount = 0;
@@ -283,8 +280,6 @@ export class MissionSim {
     this.teamPositions.clear();
     this.losShares.clear();
     this.possible = [];
-    this.cues = [];
-    this.cueCount = 0;
     this.eventLog = [];
     this.pendingRelocations = [];
     this.relocationCount = 0;
@@ -350,10 +345,6 @@ export class MissionSim {
 
   get events(): readonly MissionEvent[] {
     return this.eventLog;
-  }
-
-  get pendingCues(): readonly PendingCue[] {
-    return this.cues;
   }
 
   /** Status of a team (created on first use for a placed sensor). */
@@ -830,26 +821,50 @@ export class MissionSim {
     this.log('jam-stop', teamId, `${teamId} stopped jamming ${before.task.trackId}`);
   }
 
+  /** True when a team can make a radio call: fielded and not out of the mission. */
+  canCall(teamId: string | null): teamId is string {
+    return teamId !== null && this.state.getSensor(teamId) !== undefined && !isOut(this.team(teamId));
+  }
+
   /**
-   * Sends "DF on this track" from one team to others. Each cue arrives after its own
-   * comms delay; the sending team's transmission raises its exposure once.
-   * Returns the number of cues sent (0 when the sender cannot transmit or nobody is addressed).
+   * Sends "DF on this track" from one team to others, in one call. The cued teams
+   * start watching at once; the price is the call itself: one transmission by the
+   * sending team, which the enemy's DF sites can take a bearing on.
+   * Returns the number of teams addressed (0 when the sender cannot call or nobody is addressed).
    */
   sendCue(fromTeamId: string, trackId: string, toTeamIds: readonly string[]): number {
-    const from = this.team(fromTeamId);
-    if (this.state.getSensor(fromTeamId) === undefined || isOut(from) || this.mission.getTrack(trackId) === undefined) return 0;
-    let sent = 0;
-    for (const toTeamId of toTeamIds) {
-      if (toTeamId === fromTeamId || this.state.getSensor(toTeamId) === undefined || isOut(this.team(toTeamId))) continue;
-      this.cueCount += 1;
-      const arrivesAtS = this.engine.timeS + cueDelayS(this.seed, toTeamId, this.cueCount);
-      this.cues.push({ toTeamId, fromTeamId, trackId, arrivesAtS });
-      sent += 1;
-    }
-    if (sent === 0) return 0;
+    if (!this.canCall(fromTeamId) || this.mission.getTrack(trackId) === undefined) return 0;
+    const addressed = toTeamIds.filter((toTeamId) => toTeamId !== fromTeamId && this.canCall(toTeamId));
+    if (addressed.length === 0) return 0;
     this.transmit(fromTeamId);
-    this.log('cue-sent', fromTeamId, `${fromTeamId} cued ${sent} team${sent === 1 ? '' : 's'} onto ${trackId}`);
-    return sent;
+    this.log('cue-sent', fromTeamId, `${fromTeamId} cued ${addressed.length} team${addressed.length === 1 ? '' : 's'} onto ${trackId}`);
+    for (const toTeamId of addressed) {
+      const accepted = this.setTask(toTeamId, { kind: 'watch', trackId });
+      this.log('cue-arrived', toTeamId, `${toTeamId} ${accepted ? 'is watching' : 'cannot DF'} ${trackId}`);
+    }
+    return addressed.length;
+  }
+
+  /**
+   * Puts a team on a track (watch it, or jam it) on the word of the team the player is
+   * operating. For that team itself nothing goes on the air. For any other team it is a
+   * cue: it takes effect at once, and the calling team has transmitted.
+   *
+   * 'no-sender': there is no team to make the call from (none operated, or it is out).
+   * 'refused': the team cannot do it (no kit for it, out of band, on the move, out);
+   * nothing was transmitted.
+   */
+  cueTeam(
+    fromTeamId: string | null,
+    toTeamId: string,
+    task: Extract<TeamTask, { kind: 'watch' } | { kind: 'jam' }>,
+  ): 'ok' | 'no-sender' | 'refused' {
+    if (fromTeamId === toTeamId) return this.setTask(toTeamId, task) ? 'ok' : 'refused';
+    if (!this.canCall(fromTeamId)) return 'no-sender';
+    if (!this.setTask(toTeamId, task)) return 'refused';
+    this.transmit(fromTeamId);
+    this.log('cue-sent', fromTeamId, `${fromTeamId} cued ${toTeamId} onto ${task.trackId} (${task.kind})`);
+    return 'ok';
   }
 
   /** Tries to take a bearing with a team on a track; a success is stored in the mission state. */
@@ -973,18 +988,6 @@ export class MissionSim {
     const timeS = this.engine.timeS;
     const dtS = this.engine.tickMs / 1000;
     let teamsDirty = false;
-
-    // Cues that have arrived put their team on a watch task.
-    if (this.cues.length > 0) {
-      const arrived = this.cues.filter((cue) => cue.arrivesAtS <= timeS);
-      if (arrived.length > 0) {
-        this.cues = this.cues.filter((cue) => cue.arrivesAtS > timeS);
-        for (const cue of arrived) {
-          const accepted = this.setTask(cue.toTeamId, { kind: 'watch', trackId: cue.trackId });
-          this.log('cue-arrived', cue.toTeamId, `${cue.toTeamId} ${accepted ? 'is watching' : 'cannot DF'} ${cue.trackId}`);
-        }
-      }
-    }
 
     // A jammer that has just come on (or gone off) takes effect before anything else this tick,
     // so a DF site whose reporting link it cuts does not get one last bearing through.

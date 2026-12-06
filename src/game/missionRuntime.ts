@@ -139,7 +139,6 @@ export function addMissionRuntime(
     teams: sim.teams,
     possibleSignals: sim.possibleSignals,
     events: sim.events,
-    pendingCues: sim.pendingCues,
   }));
   context.addDebugProbe('sim', () => sim);
   return runtime;

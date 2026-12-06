@@ -2,7 +2,7 @@
  * Team tasks: what a team does on its own while the player operates another
  * team's receiver. Pure helpers; the mission simulation applies them each tick.
  */
-import { uniform01, uniformBetween, streamSeed, hashText } from '../sim/random';
+import { uniform01 } from '../sim/random';
 import { binFrequencyMhz } from '../spectrum/computeSpectrum';
 import type { ReceiverTuning } from '../spectrum/receiver';
 
@@ -27,15 +27,6 @@ export const SCAN_PEAK_MARGIN_DB = 12;
 export const WATCH_BEARING_INTERVAL_S = 5;
 /** Teams move at 4 km/h. */
 export const TEAM_SPEED_MPS = 4000 / 3600;
-/** Cues arrive after a comms delay drawn uniformly from this range (s). */
-export const CUE_DELAY_MIN_S = 5;
-export const CUE_DELAY_MAX_S = 15;
-
-/** Comms delay of one cue (s): seeded per receiving team and cue number. */
-export function cueDelayS(missionSeed: number, toTeamId: string, cueNumber: number): number {
-  return uniformBetween(CUE_DELAY_MIN_S, CUE_DELAY_MAX_S, streamSeed(missionSeed, 'cue-delay'), hashText(toTeamId), cueNumber);
-}
-
 /** One step of a move at constant speed: the new position and whether the target was reached. */
 export function moveStep(
   xM: number,

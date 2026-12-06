@@ -103,7 +103,7 @@ export function briefSteps(hasFlot: boolean, jamTasks: boolean): ReadonlyArray<r
     ['Plan', `Buy teams within your points and click the map to place them${hasFlot ? ', on your side of the blue line (the FLOT)' : ''}. High ground with a view of the enemy hears more.`],
     ['Start', 'Start the mission. Click a team to operate its receiver; the others work on the tasks you give them.'],
     ['Find', 'Look for a signal in the bands the threat cards name. Click its peak on the spectrum and press Tag signal.'],
-    ['Fix', 'Get bearings on it from two teams in different places. Where the bearings cross is the fix; the wider the crossing, the tighter it is.'],
+    ['Fix', 'Put two DF teams in different places on it (Watch on its row). Where their bearings cross is the fix. Cueing a team you are not operating is a radio call from the one you are.'],
     [
       jamTasks ? 'Report and jam' : 'Report',
       `Nominate the fix to report it: that is what scores${jamTasks ? '. Then put a jammer where it has a clear path to the links you are to degrade or disrupt' : ''}. Every transmission, and every jammer, can give a team away.`,
@@ -329,7 +329,7 @@ export function addMissionScreens(
       const list = make('ul', 'modal-list');
       list.append(
         make('li', '', `The enemy has ${enemyDf.sites.length} direction-finding sites on its side of the FLOT. A team that only listens gives them nothing.`),
-        make('li', '', `Every cue and every fix report is a short transmission: each site that hears it takes a bearing on the sender. A jammer gives them a bearing every ${enemyDf.jamBearingIntervalS} seconds.`),
+        make('li', '', `Putting another team on a signal is a cue called from the team you are operating, and every cue and every fix report is a short transmission: each site that hears it takes a bearing on the team that sent it, not on the team that was cued. A jammer gives them a bearing every ${enemyDf.jamBearingIntervalS} seconds.`),
         make('li', '', `When their fix on a team is tighter than about ${enemyDf.actionCepM} m they act on it: fire arrives ${Math.round(enemyDf.reactionDelayS / 60)} minutes later, and hits a team still within ${enemyDf.lethalRadiusM} m of where they think it is.`),
         make('li', '', 'The Teams panel shows what the enemy has on each team. Moving shakes the bearings off; terrain between a team and the DF sites keeps it from being heard at all.'),
         make('li', '', 'Each DF site reports over one of the datalinks. While that link is disrupted by your jamming, or once its station is overrun, the site is out of the picture.'),

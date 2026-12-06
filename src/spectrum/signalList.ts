@@ -46,33 +46,50 @@ export interface TrackTeamAction {
  * The teams that can take bearings on a track, and the teams that can jam it (one
  * entry per jamming mode). Teams without the kit are left out; teams that have it but
  * cannot use it here are listed with the reason.
+ *
+ * `fromTeamId` is the team the player is operating. Putting that team on the track
+ * costs nothing. Putting any other team on it is a cue called from that team: it
+ * needs a team to call from, and the call is a transmission the enemy can take a
+ * bearing on. Taking a team off again is free.
  */
 export function trackTeamActions(
   track: { readonly id: string; readonly freqMhz: number },
   teams: readonly TrackTeam[],
+  fromTeamId: string | null,
 ): { watch: TrackTeamAction[]; jam: TrackTeamAction[] } {
   const watch: TrackTeamAction[] = [];
   const jam: TrackTeamAction[] = [];
+  const sender = teams.find((team) => team.id === fromTeamId);
+  const noCall =
+    sender === undefined
+      ? 'Select the team you are operating first: the cue goes out on its radio'
+      : sender.out
+        ? `${sender.id} is out of the mission and cannot call`
+        : null;
   for (const team of teams) {
     const inBand = track.freqMhz >= team.freqMinMhz && track.freqMhz <= team.freqMaxMhz;
-    const gone = team.out ? `${team.id} is out of the mission` : team.moving ? `${team.id} is on the move` : null;
+    const own = team.id === fromTeamId;
+    const cannot = team.out ? `${team.id} is out of the mission` : team.moving ? `${team.id} is on the move` : null;
+    /** Why this team cannot be put on the track by a cue (its own reasons first, then the caller's). */
+    const gone = cannot ?? (own ? null : noCall);
+    const price = own ? '' : ` A cue from ${fromTeamId}: enemy DF sites that hear the call take a bearing on ${fromTeamId}.`;
     if (team.hasDf) {
       const active = team.task.kind === 'watch' && team.task.trackId === track.id;
-      const blocked = gone ?? (inBand ? null : `${team.typeId} does not cover ${track.freqMhz.toFixed(1)} MHz`);
+      const blocked = active ? null : (cannot ?? (inBand ? null : `${team.typeId} does not cover ${track.freqMhz.toFixed(1)} MHz`) ?? gone);
       watch.push({
         teamId: team.id,
         task: 'watch',
         label: team.id,
         active,
         blocked,
-        title: blocked ?? (active ? `${team.id} is watching ${track.id}: press to take it off` : `${team.id} (${team.typeId}) parks on ${track.id} and takes a bearing whenever it transmits`),
+        title: blocked ?? (active ? `${team.id} is watching ${track.id}: press to take it off` : `${team.id} (${team.typeId}) parks on ${track.id} and takes a bearing whenever it transmits.${price}`),
       });
     }
     if (team.jammer !== null) {
       for (const mode of ['spot', 'barrage'] as const) {
         const active = team.task.kind === 'jam' && team.task.trackId === track.id && team.task.mode === mode;
         const widthMhz = mode === 'spot' ? team.jammer.spotMhz : team.jammer.barrageMhz;
-        const blocked = gone ?? (inBand ? null : `${team.typeId} cannot transmit on ${track.freqMhz.toFixed(1)} MHz`);
+        const blocked = active ? null : (cannot ?? (inBand ? null : `${team.typeId} cannot transmit on ${track.freqMhz.toFixed(1)} MHz`) ?? gone);
         jam.push({
           teamId: team.id,
           task: `jam:${mode}`,
@@ -83,7 +100,7 @@ export function trackTeamActions(
             blocked ??
             (active
               ? `${team.id} is jamming ${track.id}: press to stop`
-              : `${team.id} (${team.typeId}) radiates noise ${widthMhz} MHz wide on ${track.id}${mode === 'barrage' ? ' (for hoppers: less power per channel)' : ''}. The enemy takes bearings on a jammer all the time.`),
+              : `${team.id} (${team.typeId}) radiates noise ${widthMhz} MHz wide on ${track.id}${mode === 'barrage' ? ' (for hoppers: less power per channel)' : ''}. The enemy takes bearings on a jammer all the time.${price}`),
         });
       }
     }
@@ -167,9 +184,26 @@ export function addSignalList(context: AppContext, runtime: MissionRuntime): voi
   /** Puts a team on a track, or takes it off when it is already doing that. */
   const press = (trackId: string, action: TrackTeamAction): void => {
     if (action.blocked !== null) return;
-    if (action.active) sim.setTask(action.teamId, { kind: 'idle' });
-    else if (action.task === 'watch') sim.setTask(action.teamId, { kind: 'watch', trackId });
-    else sim.setTask(action.teamId, { kind: 'jam', trackId, mode: action.task === 'jam:spot' ? 'spot' : 'barrage' });
+    if (action.active) {
+      sim.setTask(action.teamId, { kind: 'idle' });
+      return;
+    }
+    // For any team but the operated one this is a cue: instant, and a transmission by the operated team.
+    const from = context.state.selectedSensorId;
+    const outcome = sim.cueTeam(
+      from,
+      action.teamId,
+      action.task === 'watch' ? { kind: 'watch', trackId } : { kind: 'jam', trackId, mode: action.task === 'jam:spot' ? 'spot' : 'barrage' },
+    );
+    context.statusBar.setMessage(
+      outcome === 'no-sender'
+        ? 'Select the team you are operating first: the cue goes out on its radio.'
+        : outcome === 'refused'
+          ? `${action.teamId} cannot do that now.`
+          : from !== null && from !== action.teamId
+            ? `${from} cued ${action.teamId} onto ${trackId}: ${from} has transmitted.`
+            : '',
+    );
   };
 
   /** Fills the action lines of a row: "Watch" and "Jam" with one button per team that has the kit. */
@@ -294,7 +328,7 @@ export function addSignalList(context: AppContext, runtime: MissionRuntime): voi
       // The selected track shows who can work on it; rebuilt only when something about that changed.
       row.actions.hidden = !selected || runtime.state.phase !== 'execute';
       if (!row.actions.hidden) {
-        const lines = trackTeamActions(track, teamsNow());
+        const lines = trackTeamActions(track, teamsNow(), context.state.selectedSensorId);
         const key = JSON.stringify(lines);
         if (key !== row.actionsKey) {
           row.actionsKey = key;
@@ -319,5 +353,7 @@ export function addSignalList(context: AppContext, runtime: MissionRuntime): voi
   runtime.state.on('phaseChanged', render);
   // Who is watching or jamming what changes with the teams' tasks.
   sim.onTeamsChanged(render);
+  // Whose radio a cue goes out on.
+  context.state.on('selectionChanged', render);
   render();
 }

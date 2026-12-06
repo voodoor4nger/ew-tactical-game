@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_EXPOSURE_SETTINGS, exposureRatePerS } from '../src/game/exposure';
-import { confirmPeaks, cueDelayS, findPeaks, mergeHoppingActivity, mergePossibleSignal, moveStep } from '../src/game/tasks';
+import { confirmPeaks, findPeaks, mergeHoppingActivity, mergePossibleSignal, moveStep } from '../src/game/tasks';
 import { isReceiving, newTeamStatus, teamStatusText } from '../src/game/teams';
 import { emitterPositionAt, isTransmittingAt, relocateEmitter, silenceSchedule } from '../src/sim/emitters';
 import { SPECTRUM_BIN_COUNT } from '../src/spectrum/receiver';
@@ -13,16 +13,6 @@ describe('pure task and exposure helpers', () => {
     expect(exposureRatePerS(1, DEFAULT_EXPOSURE_SETTINGS)).toBeCloseTo(4 * base, 12);
     expect(exposureRatePerS(0.5, DEFAULT_EXPOSURE_SETTINGS)).toBeCloseTo(2.5 * base, 12);
     expect(exposureRatePerS(7, DEFAULT_EXPOSURE_SETTINGS)).toBeCloseTo(4 * base, 12);
-  });
-
-  it('cue delays are 5 to 15 s, seeded per team and cue', () => {
-    for (let cue = 1; cue < 300; cue += 1) {
-      const delay = cueDelayS(5, 'S2', cue);
-      expect(delay).toBeGreaterThanOrEqual(5);
-      expect(delay).toBeLessThan(15);
-    }
-    expect(cueDelayS(5, 'S2', 1)).toBe(cueDelayS(5, 'S2', 1));
-    expect(cueDelayS(5, 'S2', 1)).not.toBe(cueDelayS(5, 'S3', 1));
   });
 
   it('moves at constant speed and stops on the target', () => {
@@ -128,7 +118,7 @@ describe('MissionSim', () => {
     expect(vhf.filter((signal) => signal.hopBandMhz === null).length).toBeLessThanOrEqual(6);
   });
 
-  it('cueing: the cue arrives after its delay, the cued DF team watches and takes bearings, and a fix follows', () => {
+  it('cueing: the cued DF team watches at once, the caller has transmitted, and a fix follows', () => {
     const world = newWorld({ enemyDf: null }); // the exposure meter
     placeDefaultTeams(world);
     world.sim.start();
@@ -139,13 +129,11 @@ describe('MissionSim', () => {
     const jump = world.sim.exposureSettings.transmitJump; // from the scenario file
     expect(jump).toBe(0.03);
     expect(world.sim.team('S1').exposure - before).toBeCloseTo(jump, 9);
-    expect(world.sim.pendingCues.length).toBe(2);
-    expect(world.sim.team('S2').task.kind).toBe('idle');
-    world.run(4.9);
-    expect(world.sim.team('S2').task.kind).toBe('idle'); // not before the minimum delay
-    world.run(10.2);
-    expect(world.sim.pendingCues.length).toBe(0);
+    // No waiting: the cued team is on the track the moment the call is made.
     expect(world.sim.team('S2').task).toEqual({ kind: 'watch', trackId });
+    // The cued teams did not transmit.
+    expect(world.sim.team('S2').exposure).toBeLessThan(jump / 10);
+    world.run(15.1);
     expect(world.sim.team('S3').task.kind).toBe('idle'); // SWEEP-W has no DF
     expect(world.sim.events.some((event) => event.kind === 'cue-arrived' && event.text.includes('cannot DF'))).toBe(true);
 
@@ -155,7 +143,8 @@ describe('MissionSim', () => {
     const lobs = world.sim.mission.lobsOfTrack(trackId);
     expect(new Set(lobs.map((lob) => lob.teamId))).toEqual(new Set(['S1', 'S2']));
     expect(lobs.length).toBeGreaterThanOrEqual(4);
-    expect(lobs.length).toBeLessThanOrEqual(8);
+    // S2 has been watching since the cue (27 s), S1 for 12 s: at most one bearing per 5 s each.
+    expect(lobs.length).toBeLessThanOrEqual(10);
     const fix = world.sim.mission.currentFixOf(trackId);
     expect(fix).not.toBeNull();
     expect(fix!.bearingCount).toBe(2); // one combined bearing per site

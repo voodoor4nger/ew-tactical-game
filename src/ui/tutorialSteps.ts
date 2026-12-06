@@ -19,7 +19,18 @@ export interface TutorialStep {
   readonly target: string | null;
   readonly title: string;
   readonly text: string;
+  /** Said instead of `text` in a mission without a front line (no FLOT on the map). */
+  readonly textWithoutFlot?: string;
+  /** Said instead of `text` in a mission without enemy direction finders (teams are found by an exposure meter). */
+  readonly textWithoutEnemyDf?: string;
   readonly side: TutorialSide;
+}
+
+/** What a step says in a mission: the variant for what that mission lacks, else the usual text. */
+export function stepText(step: TutorialStep, mission: { readonly hasFlot: boolean; readonly hasEnemyDf: boolean }): string {
+  if (!mission.hasEnemyDf && step.textWithoutEnemyDf !== undefined) return step.textWithoutEnemyDf;
+  if (!mission.hasFlot && step.textWithoutFlot !== undefined) return step.textWithoutFlot;
+  return step.text;
 }
 
 export const TUTORIAL_PARTS: readonly TutorialPart[] = ['plan', 'execute', 'cue'];
@@ -64,6 +75,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
     target: '#map',
     title: 'Place them on the map',
     text: 'Teams go on your side of the blue line (the FLOT). High ground with a view towards the enemy hears more. Drag a team to move it; right-click removes it. Drag the map to pan, use the wheel to zoom.',
+    textWithoutFlot: 'Teams can go anywhere on the map. High ground with a view towards the enemy hears more. Drag a team to move it; right-click removes it. Drag the map to pan, use the wheel to zoom.',
     side: 'left',
   },
   {
@@ -87,7 +99,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
     part: 'plan',
     target: '#mission-action',
     title: 'Start the mission',
-    text: 'When your teams are placed, start here. The clock runs from then on, and the kit and positions are fixed (teams can still move). You can come back to planning from the menu, which restarts the mission.',
+    text: 'When your teams are placed, the mission is started here. The clock runs from then on, and the kit and positions are fixed (teams can still move). You can come back to planning from the menu, which restarts the mission.',
     side: 'bottom',
   },
 
@@ -138,6 +150,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
     target: '.team-row',
     title: 'The enemy is listening too',
     text: 'A team that only listens cannot be found. Every cue, every fix report and above all jamming gives the enemy a bearing on the team that transmits. Each row says what the enemy has ("not heard", "heard", "enemy fix"), and the bar fills as their fix tightens. When it turns into a countdown, fire is on the way: move that team.',
+    textWithoutEnemyDf: 'Each row shows how exposed that team is. Exposure rises slowly while a team listens, faster in view of the enemy, and jumps with every cue, every fix report and above all with jamming. When the bar is full the enemy reacts to that team. Fewer transmissions and a site out of the enemy\'s view keep it low.',
     side: 'right',
   },
   {

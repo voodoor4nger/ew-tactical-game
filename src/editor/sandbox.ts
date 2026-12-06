@@ -86,6 +86,7 @@ export function addSandbox(
   toggle.addEventListener('click', () => {
     const items = mainElement.querySelector<HTMLElement>('#top-bar-menu-items');
     if (items !== null) items.hidden = true;
+    mainElement.querySelector('#top-bar-menu')?.setAttribute('aria-expanded', 'false');
   });
   mainElement.querySelector('#top-bar-menu-items')?.append(toggle);
 

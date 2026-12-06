@@ -6,6 +6,7 @@ import {
   TUTORIAL_STORAGE_KEY,
   TutorialProgress,
   placeCard,
+  stepText,
   stepsOfPart,
 } from '../src/ui/tutorialSteps';
 import type { TutorialStorage } from '../src/ui/tutorialSteps';
@@ -75,6 +76,36 @@ describe('the tutorial steps', () => {
     expect(said('execute-cue')).toContain('transmitted');
     expect(said('execute-detection')).toContain('cannot be found');
     expect(said('cue-actions')).toContain('the team you are operating transmits');
+  });
+});
+
+describe('what a step says in a mission that lacks something', () => {
+  const step = (id: string) => TUTORIAL_STEPS.find((candidate) => candidate.id === id)!;
+
+  it('does not mention the blue line where there is no front line', () => {
+    expect(stepText(step('plan-map'), { hasFlot: true, hasEnemyDf: true })).toContain('blue line');
+    const without = stepText(step('plan-map'), { hasFlot: false, hasEnemyDf: true });
+    expect(without).not.toContain('blue line');
+    expect(without).toContain('anywhere on the map');
+  });
+
+  it('describes the exposure meter where there are no enemy direction finders', () => {
+    expect(stepText(step('execute-detection'), { hasFlot: true, hasEnemyDf: true })).toContain('cannot be found');
+    const without = stepText(step('execute-detection'), { hasFlot: true, hasEnemyDf: false });
+    expect(without).not.toContain('cannot be found');
+    expect(without).not.toContain('countdown');
+    expect(without).toContain('Exposure rises slowly while a team listens');
+  });
+
+  it('every other step says the same everywhere, and the variants fit the card too', () => {
+    for (const candidate of TUTORIAL_STEPS) {
+      for (const variant of [candidate.textWithoutFlot, candidate.textWithoutEnemyDf]) {
+        if (variant !== undefined) expect(variant.length).toBeLessThanOrEqual(420);
+      }
+      if (candidate.id !== 'plan-map' && candidate.id !== 'execute-detection') {
+        expect(stepText(candidate, { hasFlot: false, hasEnemyDf: false })).toBe(candidate.text);
+      }
+    }
   });
 });
 

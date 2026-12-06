@@ -11,7 +11,7 @@
 import type { MissionRuntime } from '../game/missionRuntime';
 import type { SimSpeed } from '../sim/engine';
 import type { AppContext } from './appContext';
-import { TutorialProgress, placeCard, stepsOfPart } from './tutorialSteps';
+import { TutorialProgress, placeCard, stepText, stepsOfPart } from './tutorialSteps';
 import type { Box, TutorialPart, TutorialStep, TutorialStorage } from './tutorialSteps';
 
 /** Space between the highlighted element and the edge of the cut-out (px). */
@@ -61,7 +61,15 @@ export function addTutorial(
   setSpeed: (speed: SimSpeed) => void,
 ): Tutorial {
   const progress = new TutorialProgress(browserStorage());
-  const disabled = tutorialDisabledByQuery(window.location.search);
+  // "?tutorial=off" holds for the whole visit: choosing another mission reloads the page without it.
+  const SESSION_OFF_KEY = 'ew.tutorialOff';
+  let disabled = tutorialDisabledByQuery(window.location.search);
+  try {
+    if (disabled) window.sessionStorage.setItem(SESSION_OFF_KEY, '1');
+    else disabled = window.sessionStorage.getItem(SESSION_OFF_KEY) === '1';
+  } catch {
+    // No session storage: the address decides for this page load.
+  }
 
   // --- the overlay ---------------------------------------------------------------------
   const root = make('div', 'tutorial');
@@ -76,12 +84,17 @@ export function addTutorial(
   card.setAttribute('aria-modal', 'true');
   card.setAttribute('aria-labelledby', 'tutorial-title');
   card.setAttribute('aria-describedby', 'tutorial-text');
+  // Read out again on every step: the focus stays on Next, so nothing else would announce it.
+  const words = make('div', 'tutorial-words');
+  words.setAttribute('aria-live', 'polite');
+  words.setAttribute('aria-atomic', 'true');
   const count = make('div', 'tutorial-count');
   count.id = 'tutorial-count';
   const title = make('h2', 'tutorial-title');
   title.id = 'tutorial-title';
   const text = make('p', 'tutorial-text');
   text.id = 'tutorial-text';
+  words.append(count, title, text);
   const buttons = make('div', 'tutorial-buttons');
   const skip = make('button', 'btn tutorial-skip', 'Skip the tutorial');
   skip.type = 'button';
@@ -94,7 +107,7 @@ export function addTutorial(
   next.type = 'button';
   next.id = 'tutorial-next';
   buttons.append(skip, back, next);
-  card.append(count, title, text, buttons);
+  card.append(words, buttons);
   root.append(shade, spot, card);
   document.body.append(root);
 
@@ -141,7 +154,7 @@ export function addTutorial(
     const step = steps[index];
     count.textContent = `${index + 1} of ${steps.length}`;
     title.textContent = step.title;
-    text.textContent = step.text;
+    text.textContent = stepText(step, { hasFlot: runtime.settings.operation !== undefined, hasEnemyDf: runtime.sim.enemyDf !== null });
     back.hidden = index === 0;
     next.textContent = index === steps.length - 1 ? 'Done' : 'Next';
     root.dataset.step = step.id;
@@ -161,13 +174,20 @@ export function addTutorial(
     // The clock goes back to what it was, if the mission is still running.
     if (speedBefore !== null && runtime.state.phase === 'execute') setSpeed(speedBefore);
     speedBefore = null;
-    if (focusBefore !== null && focusBefore.isConnected) focusBefore.focus();
+    // Back to where the keyboard was; if that has gone from view (an item of the closed menu), to the menu button.
+    const visible = (element: HTMLElement | null): element is HTMLElement => element !== null && element.isConnected && element.offsetParent !== null;
+    const menuButton = document.getElementById('top-bar-menu');
+    if (visible(focusBefore)) focusBefore.focus();
+    else if (visible(menuButton)) menuButton.focus();
     focusBefore = null;
   };
 
   const finishPart = (): void => {
-    if (part !== null) progress.markSeen(part);
+    const finished = part;
+    if (finished !== null) progress.markSeen(finished);
     end();
+    // With a signal already tagged and selected, its part follows at once (after a restart from the menu).
+    if (finished === 'execute' && runtime.state.phase === 'execute' && runtime.state.selectedTrack !== null && progress.wants('cue')) start('cue');
   };
 
   const start = (wanted: TutorialPart): boolean => {
@@ -223,7 +243,9 @@ export function addTutorial(
         to.focus();
         return;
       }
+      // The page below gets no key. The browser keeps its own: shortcuts with a modifier, and the function keys.
       event.stopPropagation();
+      if (event.metaKey || event.ctrlKey || event.altKey || /^F\d{1,2}$/.test(event.key)) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         finishPart();
@@ -248,12 +270,16 @@ export function addTutorial(
     window.setTimeout(() => {
       if (part !== null || !progress.wants(wanted)) return;
       const phase = runtime.state.phase;
-      if (wanted === 'plan' && phase !== 'plan') return;
+      // The planning screen is already there behind the brief, and stays when the brief is closed without "Begin planning".
+      if (wanted === 'plan' && phase !== 'plan' && phase !== 'brief') return;
       if (wanted !== 'plan' && phase !== 'execute') return;
       if (wanted === 'cue' && runtime.state.selectedTrack === null) return;
-      // Not on top of a dialog: it is offered again when the phase next changes.
-      const modal = document.getElementById('mission-modal');
-      if (modal !== null && !modal.hidden) return;
+      // Not on top of a dialog, a question or the open menu: it is offered again at the next occasion.
+      const open = (id: string): boolean => {
+        const element = document.getElementById(id);
+        return element !== null && !element.hidden;
+      };
+      if (open('mission-modal') || open('top-bar-confirm') || open('top-bar-menu-items')) return;
       start(wanted);
     }, 150);
   };
@@ -266,15 +292,26 @@ export function addTutorial(
   runtime.state.on('tracksChanged', (tracks) => {
     if (tracks.length > 0 && runtime.state.phase === 'execute') offer('cue');
   });
+  // A dialog that closes (the brief, however it was closed) uncovers the screen a part was waiting for.
+  const modal = document.getElementById('mission-modal');
+  if (modal !== null) {
+    new MutationObserver(() => {
+      if (!modal.hidden) return;
+      const phase = runtime.state.phase;
+      if (phase === 'brief' || phase === 'plan') offer('plan');
+      else if (phase === 'execute') offer(progress.wants('execute') ? 'execute' : 'cue');
+    }).observe(modal, { attributes: true, attributeFilter: ['hidden'] });
+  }
 
   // --- "Tutorial" in the menu ----------------------------------------------------------
   const restart = (): void => {
     end();
     progress.restart();
     const phase = runtime.state.phase;
-    if (phase === 'plan') start('plan');
+    if (phase === 'plan' || phase === 'brief') start('plan');
     else if (phase === 'execute') start('execute');
-    // In the brief or the debrief there is nothing to point at yet: it starts with the next phase.
+    // After the mission there is nothing to point at: say when it comes.
+    else context.statusBar.setMessage('The tutorial starts when you go back to planning (Menu, Restart from planning).');
   };
   const menuItems = mainElement.querySelector<HTMLElement>('#top-bar-menu-items');
   if (menuItems !== null) {
@@ -284,6 +321,7 @@ export function addTutorial(
     again.title = 'Shows the tour of the screen again';
     again.addEventListener('click', () => {
       menuItems.hidden = true;
+      document.getElementById('top-bar-menu')?.setAttribute('aria-expanded', 'false');
       restart();
     });
     menuItems.append(again);

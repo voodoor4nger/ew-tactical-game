@@ -64,7 +64,7 @@ export function addTimeControls(
   canStart: () => boolean,
   onPlanChanged: (listener: () => void) => void,
   screens: { showMissions(): void; showBrief(): void; showThreatCards(): void; showDebrief(): void },
-): HTMLElement {
+): { readonly element: HTMLElement; setSpeed(speed: SimSpeed): void } {
   const bar = make('header', '');
   bar.id = 'top-bar';
 
@@ -244,5 +244,12 @@ export function addTimeControls(
   runtime.state.on('phaseChanged', refresh);
   onPlanChanged(refresh);
   refresh();
-  return bar;
+  return {
+    element: bar,
+    /** Sets the mission speed as a press on a speed button would: the buttons show it. */
+    setSpeed(speed: SimSpeed): void {
+      runtime.engine.speed = speed;
+      refresh();
+    },
+  };
 }

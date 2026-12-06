@@ -1510,3 +1510,37 @@ body {
 .sandbox-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .sandbox-actions .btn { width: auto; flex: 1 1 45%; padding: 3px 6px; font-size: 11px; }
 #sandbox-message.is-error { color: var(--color-danger); }
+
+/* --- Tutorial: a cut-out round one element and a card that explains it ------------- */
+.tutorial { position: fixed; inset: 0; z-index: 80; }
+.tutorial[hidden] { display: none; }
+/* Takes every click meant for the page. Dark only when there is no cut-out to do the dimming. */
+.tutorial-shade { position: absolute; inset: 0; background: transparent; }
+.tutorial-shade.is-dark { background: rgba(3, 5, 8, 0.74); }
+.tutorial-spot {
+  position: absolute;
+  border: 2px solid var(--color-accent);
+  border-radius: 4px;
+  box-shadow: 0 0 0 200vmax rgba(3, 5, 8, 0.74), 0 0 18px 2px rgba(88, 196, 160, 0.55);
+  pointer-events: none;
+  transition: left 0.18s ease, top 0.18s ease, width 0.18s ease, height 0.18s ease;
+}
+.tutorial-spot[hidden] { display: none; }
+.tutorial-card {
+  position: absolute;
+  width: min(360px, calc(100vw - 28px));
+  padding: var(--space-3);
+  background: var(--color-panel);
+  border: 1px solid var(--color-accent);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.65);
+  color: var(--color-text);
+}
+.tutorial-count { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-text-muted); }
+.tutorial-title { margin: 2px 0 var(--space-2); font-family: var(--font-mono); font-size: 14px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-accent); }
+.tutorial-text { margin: 0 0 var(--space-3); font-size: 13px; line-height: 1.5; }
+.tutorial-buttons { display: flex; align-items: center; gap: var(--space-2); }
+.tutorial-buttons .btn { width: auto; padding: 3px 14px; }
+.tutorial-skip { margin-right: auto; border-color: transparent; background: transparent; color: var(--color-text-muted); padding-left: 0 !important; }
+.tutorial-skip:hover:not(:disabled) { color: var(--color-text); }
+.tutorial-back[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .tutorial-spot { transition: none; } }

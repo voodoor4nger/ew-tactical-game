@@ -43,6 +43,7 @@ import { addSensorFeature } from './ui/sensorPanel';
 import { Sidebar } from './ui/sidebar';
 import { StatusBar, connectStatusBar } from './ui/statusBar';
 import { addThreatFeature } from './ui/threatPanel';
+import { addTutorial } from './ui/tutorial';
 
 function missionSettingsOf(data: GameData): MissionSettings {
   return data.scenario.mission ?? DEFAULT_MISSION_SETTINGS;
@@ -150,7 +151,7 @@ async function start(): Promise<void> {
   const mission = addMissionRuntime(context, clutter, kit, draft);
   missionTimeS = () => mission.engine.timeS;
   const screens = addMissionScreens(context, mission, threatCards, { missions, currentId: currentMissionId });
-  addTimeControls(
+  const timeControls = addTimeControls(
     mainElement,
     mission,
     () => state.sensorCount > 0,
@@ -199,6 +200,8 @@ async function start(): Promise<void> {
   connectStatusBar(context);
   // Each phase shows its own sections; world-building tools show with the sandbox.
   addPhaseLayout(context, mission, sandbox);
+  // The first-visit tour of the screen; it starts by itself when planning begins.
+  addTutorial(context, mission, mainElement, timeControls.setSpeed);
 
   // Announce the initial terrain through the same path a regeneration takes.
   context.setTerrain(terrain);
